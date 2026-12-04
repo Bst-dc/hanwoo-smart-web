@@ -52,6 +52,18 @@ class ShipmentsTest(unittest.TestCase):
     def build(self, farm, year=None, gender=None):
         return shipments.build(self.conn, farm, year, gender, NOW)
 
+    def test_loss_analysis_is_attached(self):
+        # s3 는 BMS 7(=1++ 번호)인데 1+ 판정 → 강등 1두. 금액은 단가표에 따라 달라지므로 두수만 본다.
+        loss = self.build(1)["loss"]
+        self.assertTrue(loss["has_data"])
+        self.assertEqual(loss["gender"], "거세")
+        self.assertEqual(loss["quality"]["downgraded"]["count"], 1)
+        self.assertEqual(loss["quality"]["downgraded"]["items"][0]["animal_no"], "s3")
+        self.assertEqual(loss["age"]["gender"], "거세")
+
+    def test_loss_analysis_follows_selected_year(self):
+        self.assertEqual(self.build(1, 2024)["loss"]["quality"]["head_count"], 2)
+
     def test_all_years_compares_steers_of_the_most_recent_year(self):
         # 연도를 고르지 않으면 누적 평균이 아니라 성적이 있는 가장 최근 연도(2025) 거세우만 비교한다.
         d = self.build(1)

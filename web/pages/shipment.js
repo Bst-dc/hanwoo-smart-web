@@ -68,6 +68,40 @@ function alertCard(a) {
     <p class="text-xs text-muted mt-2">조합 출하성적 분석앱이 조합 전체 출하 자료(거세우)로 계산해 보낸 값입니다 (${esc(a.updated_at)} 갱신). 아래 1:1 비교와 자료 범위가 달라 숫자가 조금 다를 수 있습니다.</p>`);
 }
 
+// 놓친 돈 · 개월령별 출하 분석 — 모두 경락단가 × 도체중으로 추정한 값(실측 아님), 개월령 표는 사료비를 빼지 않은 매출이다.
+const won = (v) => (v === null || v === undefined ? "-" : `${v < 0 ? "-" : ""}${num(Math.round(Math.abs(v) / 10000))}만원`);
+function lossSection(l) {
+  if (!l || !l.has_data) return "";
+  const q = l.quality, f = l.fat, a = l.age;
+  const stat = (label, big, sub) => `<div class="rounded-xl border border-line p-3"><div class="text-xs text-muted">${label}</div>
+    <div class="kpi-value text-lg font-bold">${big}</div><div class="text-xs text-muted mt-0.5">${sub}</div></div>`;
+  const down = q.downgraded, bord = q.borderline;
+  const items = (list, kind) => list.length ? table({
+    columns: ["이력번호", "BMS", kind === "down" ? "BMS 기준 → 실제" : "현재 → 한 단계 위", "도체중 (kg)", kind === "down" ? "추정 손실" : "추정 이득"],
+    rows: list.map((i) => [i.animal_no, i.bms, kind === "down" ? `${i.expected} → ${i.actual}` : `${i.grade} → ${i.next_grade}`, i.weight, won(kind === "down" ? i.loss : i.gain)]),
+  }, { align: { 이력번호: "left" } }) : "";
+  const bandRows = a.bands.map((b) => [b.label, `${num(b.count)}두${b.small_sample ? " (표본 적음)" : ""}`, b.avg_weight, won(b.avg_revenue), `${b.q1plus_rate}%`, `${b.c_rate}%`]);
+  const steps = a.steps.length ? `<ul class="text-sm mt-2 space-y-1">${a.steps.map((s) =>
+    `<li>${esc(s.from)} → ${esc(s.to)}: 두당 ${s.revenue_diff >= 0 ? "+" : ""}${won(s.revenue_diff)} / ${s.months_diff}개월 = <b>월 ${s.per_month >= 0 ? "+" : ""}${won(s.per_month)}</b></li>`).join("")}</ul>`
+    : '<p class="text-sm text-muted mt-2">표본이 충분한 이웃 구간이 없어 월당 증가분은 계산하지 않았습니다.</p>';
+  return `
+    <h3 class="text-base font-bold mt-6 mb-1">놓친 돈 진단 <span class="text-sm font-normal text-muted">(${esc(GENDER_NAME[l.gender] || l.gender)} · ${esc(l.year ? `${l.year}년` : "전체 누적")} · 추정)</span></h3>
+    ${card(`
+      <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        ${stat("BMS보다 낮게 판정", `${num(down.count)}두`, `추정 손실 ${won(down.loss_total)}`)}
+        ${stat("한 단계만 오르면 등급 상승", `${num(bord.count)}두`, `추정 이득 ${won(bord.gain_total)}`)}
+        ${stat("육량 C등급 (과비)", `${f.c_rate}%`, `${num(f.c_count)}두 · 등지방 ${f.c_avg_backfat ?? "-"}mm (A·B ${f.ab_avg_backfat ?? "-"}mm)`)}
+        ${stat("3등급 이하", `${q.low_grade.rate}%`, `${num(q.low_grade.count)}두`)}
+      </div>
+      ${down.items.length ? `<h4 class="text-sm font-semibold mt-4 mb-1">BMS보다 낮게 판정된 개체 (손실 큰 순)</h4>${items(down.items, "down")}` : ""}
+      ${bord.items.length ? `<h4 class="text-sm font-semibold mt-4 mb-1">한 단계만 더 올랐으면 등급이 오를 개체 (이득 큰 순)</h4>${items(bord.items, "border")}` : ""}
+      <p class="text-xs text-muted mt-3">${esc(l.price_basis)} × 도체중으로 추정한 값입니다. 육량등급은 경락단가표에 반영되지 않아 금액으로 바꾸지 않았고, 단가를 모르는 등급(${num(q.unpriced_count)}두)은 건너뛰었습니다.</p>`)}
+    <h3 class="text-base font-bold mt-6 mb-1">개월령별 출하 분석 <span class="text-sm font-normal text-muted">(사료비 제외 추정 매출)</span></h3>
+    ${card(`${a.bands.length ? table({ columns: ["개월령", "두수", "도체중 (kg)", "두당 추정 매출", "1+이상", "육량 C"], rows: bandRows }, { align: { 개월령: "left" } }) : '<p class="text-sm text-muted">개월령이 입력된 출하 성적이 없습니다.</p>'}
+      ${steps}
+      <p class="text-xs text-muted mt-2">${esc(a.note)} 두수가 ${a.min_n}두 미만인 구간은 해석하지 마세요.</p>`)}`;
+}
+
 function pickFarmCard(farms, onPickFarm) {
   return card(`<h2 class="text-lg font-bold mb-1">1단계 · 출하성적 비교분석</h2>
     <p class="text-sm text-muted mb-3">먼저 컨설팅할 농가를 고르세요. (농가 목록에서 골라도 됩니다)</p>
@@ -136,7 +170,8 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
       <details class="mt-3 rounded-2xl bg-white border border-line p-4">
         <summary class="cursor-pointer font-semibold text-sm">최근 ${d.trend.years.length}년 전국 1:1 종합 비교표</summary>
         <div class="mt-3">${trendTable(d.trend)}</div>
-      </details>`;
+      </details>
+      ${lossSection(d.loss)}`;
   }
 
   el.innerHTML = `
