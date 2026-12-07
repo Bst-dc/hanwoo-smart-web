@@ -9,16 +9,16 @@ h1, h2, h3 { font-family: var(--font-serif); font-weight: 400; letter-spacing: 0
 /* 앱 색 — 스마트컨설팅 노랑 (11-01, 포털 상자 색과 같게: 시험농장 파랑·스마트컨설팅 노랑·출하분석 빨강·시세전망 초록).
    머리글 윗줄·앱 글자 표시·다른 시스템 메뉴의 '지금 여기'·고른 탭 밑줄에만 쓴다. 단추·데이터 색은 그대로. */
 :root { --app: #F2B705; --app-on: #161A19; --app-text: #8A6300; --app-tint: #FEF6DA; }
-.app-bar { border-top: 3px solid var(--app); }
-.app-mark { background: var(--app); color: var(--app-on); }
+.app-bar { border-top: 0; }   /* 포털 A 카드 통일판과 같게: 평평한 머리글 (12-07) */
+.app-mark { background: var(--app); color: var(--app-on); border-radius: 10px !important; width: 32px !important; height: 32px !important; }   /* 포털 카드의 둥근 정사각 표시 */
 .app-current { background: var(--app-tint); color: var(--app-text); }
 /* 공통 머리글 '다른 시스템' 메뉴 (11-17 통일 — 시험농장·출하분석·포털·시세전망·지도와 같은 밑줄형): 회색 글자, 지금 여기만 앱 색 글자 + 앱 색 밑줄.
    폰 폭에서 넘치면 메뉴만 가로로 밀리고, 아주 좁으면 앱 이름은 숨긴다. (예전 알약형은 폰에서 일부 메뉴를 숨겼다) */
 .sys-nav { display: flex; align-items: center; gap: 20px; font-size: 14px; font-weight: 500; white-space: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .sys-nav::-webkit-scrollbar { display: none; }
-.sys-nav a { color: #59605F; text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; }
-.sys-nav a:hover { color: #161A19; }
-.sys-nav a[aria-current="page"] { color: var(--app-text); font-weight: 600; border-bottom-color: var(--app); }
+.sys-nav a { color: #59605F; text-decoration: none; padding: 6px 10px; border-radius: 10px; border-bottom: 0; }
+.sys-nav a:hover { color: #161A19; background: #EEF0F0; }
+.sys-nav a[aria-current="page"] { color: var(--app-text); background: var(--app-tint); font-weight: 600; }   /* 지금 여기 = 앱 색 옅은 면 */
 @media (max-width: 480px) { .sys-nav { gap: 8px; font-size: 13px; } .app-bar > div { padding-left: 12px; padding-right: 12px; } }   /* 메뉴 5개가 375px 폭에 다 들어오게 */
 @media (max-width: 639px) { .app-bar .hw-app { display: none; } }
 /* 단추 색 통일 (11-17 '모두 파랑' — 시험농장 DESIGN.md 5절과 같은 값): 주 단추(bg-brand)는 파랑 #256FCC(흰 글자 5.0:1), 올리면 #1F5FAE. 평평하게.
@@ -49,9 +49,9 @@ button.bg-white.border { border-color: #D3D8D7; }
   .shell-tabs { position: sticky; top: 1rem; align-self: start; margin-bottom: 0; }
   .shell-main { align-self: start; }
   /* 세로 메뉴: 밑줄 대신 왼쪽 막대(앱 색)로 고른 항목을 보인다 */
-  #tabs .tab { border-bottom-width: 0; border-left: 3px solid transparent; border-radius: 0 6px 6px 0; padding: .6rem .9rem; white-space: normal; }
+  #tabs .tab { border-bottom-width: 0; border-left: 0; border-radius: 10px; padding: .6rem .9rem; white-space: normal; }
   #tabs .tab:hover { background: #EEF0F0; }
-  #tabs .tab[aria-selected="true"] { border-left-color: var(--app); background: #EEF0F0; }
+  #tabs .tab[aria-selected="true"] { background: var(--app-tint); color: var(--app-text); }   /* 포털 통일(12-07): 고른 메뉴 = 앱 색 옅은 면 */
 }
 
 /* 모든 버튼 공통: 올리면 살짝 어두워지고(마우스만), 누르면 1px 눌림 */
@@ -96,3 +96,11 @@ input, select, textarea { font-size: 16px; }
 .report blockquote { border: 1px solid #E1E4E4; border-radius: 4px; padding: .3rem .8rem; color: #59605F; background: #F5F6F6; }
 .report code { background: #EEF0F0; padding: 1px 5px; border-radius: 4px; }
 .report hr { border: 0; border-top: 1px solid #E1E4E4; margin: 1.2rem 0; }
+
+/* 요약 숫자 칸 — 포털 A 카드처럼 옅은 색 면 (12-07). 칸마다 떨어진 면, 색 순서 파랑·초록·노랑·보라. */
+.kpi-tiles { gap: 10px !important; background: transparent !important; border: 0 !important; border-radius: 0 !important; overflow: visible !important; }
+.kpi-tiles > div { border-radius: 12px; }
+.kpi-tiles > div:nth-child(4n+1) { background: #EAF2FC; }
+.kpi-tiles > div:nth-child(4n+2) { background: #E6F4EC; }
+.kpi-tiles > div:nth-child(4n+3) { background: #FFF4D6; }
+.kpi-tiles > div:nth-child(4n+4) { background: #F0EAFA; }
