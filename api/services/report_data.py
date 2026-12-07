@@ -16,6 +16,7 @@ import pandas as pd
 
 from .. import national_stats
 from . import ekape
+from . import loss_analysis
 from . import surveys
 
 log = logging.getLogger("consulting.report_data")
@@ -206,7 +207,13 @@ def gender_data(conn, farm_id, stats, prices=None, years=None) -> dict:
         nat_w = stats.get(gkey, {}).get("도체중", {}).get(ny) if ny else None
         if s["avg_weight"] is not None and nat_w:
             profit["diff_weight_per_head_kg"] = round(s["avg_weight"] - nat_w, 1)
-        out[glabel] = {"shipment_stats": s, "yearly_breakdown": yearly_breakdown(conn, farm_id, gkey, stats, years), "profit_data": profit}
+        try:
+            loss = loss_analysis.for_prompt(loss_analysis.build(conn, farm_id, gkey, None, prices))
+        except Exception as e:                   # noqa: BLE001 - 보조 분석이 실패해도 리포트는 만든다
+            log.warning("놓친 돈 분석 실패 (%s)", type(e).__name__)
+            loss = {}
+        out[glabel] = {"shipment_stats": s, "yearly_breakdown": yearly_breakdown(conn, farm_id, gkey, stats, years), "profit_data": profit,
+                       "loss_data": loss}
     return out
 
 

@@ -8,6 +8,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .. import national_stats
+from . import loss_analysis
 
 log = logging.getLogger("consulting.shipments")
 
@@ -221,4 +222,11 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
     diff_w = d["carcass_weight"]
     per_head = int(diff_w * PRICE_PER_KG) if diff_w is not None else 0
     out["profit"] = {"available": diff_w is not None, "per_head": per_head, "total": per_head * out["total_count"]}
+
+    # 놓친 돈·개월령 구간 분석: 화면에서 고른 연도(전체 누적이면 전부)·비교 성별. 실패해도 위 비교 화면은 그대로 보인다.
+    try:
+        out["loss"] = loss_analysis.build(conn, farm_id, cmp_gender, year)
+    except Exception as e:                       # noqa: BLE001
+        log.warning("놓친 돈 분석 실패 (%s)", type(e).__name__)
+        out["loss"] = None
     return out
