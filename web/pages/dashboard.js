@@ -11,7 +11,7 @@ function kpi(label, value, sub = "", subTone = "") {
     <div class="kpi-value text-[26px] leading-tight font-semibold mt-1">${esc(value)}</div>
     ${sub ? `<div class="text-xs mt-1 ${subTone || "text-muted"}">${sub}</div>` : ""}</div>`;
 }
-const kpiRow = (cols, cells) => `<div class="grid ${cols} gap-px bg-line rounded-xl border border-line overflow-hidden">${cells}</div>`;
+const kpiRow = (cols, cells) => `<div class="kpi-tiles grid ${cols} gap-px bg-line rounded-xl border border-line overflow-hidden">${cells}</div>`;
 
 // 1+이상 출현율 카드: 전국(작년) 대비 격차를 색으로 보여 준다 (+는 초록, -는 빨강)
 function onePlusCard(label, o) {
