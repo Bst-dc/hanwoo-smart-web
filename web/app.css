@@ -115,3 +115,39 @@ input, select, textarea { font-size: 16px; }
   html #page .table-wrap table tbody tr:hover > td:last-child { border-radius: 0 12px 12px 0; }
   html #page canvas { border-radius: 12px; }
 }
+
+/* ── 12-08 전체 디자인 'D 안' — 부드러운 면 + 둥근 카드 (안티그래비티 neon 시안 D, 사용자 선택. 출하분석·시험농장과 같은 모양) ──
+   회색 바탕 #F3F4F6 위 흰 카드(20px·옅은 그림자·선 없음), 왼쪽 메뉴도 흰 카드, 입력 11px·옅은 면, 구분 선택은 알약, KPI 는 20px 색 면 타일.
+   주 단추는 '모두 파랑' 규칙(위)을 그대로 두고 모서리만 둥글게. 화면 전용 — 프린트는 위 @media print 규칙 그대로. */
+@media screen {
+  :root { --d-card: 20px; --d-row: 12px; --d-ctl: 11px; --d-shadow: 0 1px 2px rgba(16,24,40,.03), 0 8px 24px rgba(16,24,40,.035); --d-line: #ECEEF2; --d-ctl-line: #DFE3E8; --d-sub: #F7F8FA; }
+  html body { background: #F3F4F6; }
+  html .app-bar { background: #FFFFFF; border-bottom: 1px solid var(--d-line); }
+  html .sys-nav a { border-radius: 999px; }
+  /* 카드 */
+  html #page section.rounded-2xl.bg-white, html #page section.rounded-xl.bg-white { background: #FFFFFF; border: 0; border-radius: var(--d-card); box-shadow: var(--d-shadow); padding: 1.25rem 1.5rem; }
+  html #page h2 { letter-spacing: -0.03em; }
+  html #page h3 { letter-spacing: -0.02em; }
+  html #page .text-muted { color: #848E9C; }
+  /* 왼쪽 메뉴 = 흰 카드(PC 폭) · 농가 띠·선택 상자 */
+  @media (min-width: 1280px) { html .shell-tabs { background: #FFFFFF; border-radius: var(--d-card); box-shadow: var(--d-shadow); padding: .75rem; } }
+  html #tabs .tab { border-radius: var(--d-row); }
+  html #farm-btn { border: 0; border-radius: 14px; background: #FFFFFF; box-shadow: var(--d-shadow); }
+  html #farm-panel { border: 0; border-radius: var(--d-card); box-shadow: 0 12px 40px rgba(16,24,40,.14); }
+  /* 입력·단추 */
+  html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=file])) { background: var(--d-sub); border: 1px solid var(--d-ctl-line); border-radius: var(--d-ctl); box-shadow: none; }
+  html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio])):hover { border-color: #C4CBD4; }
+  html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio])):focus { background: #FFFFFF; outline: 0; border-color: #256FCC; box-shadow: 0 0 0 3px rgba(37,111,204,.12); }
+  html #page :is(button, a).bg-brand { border-radius: var(--d-ctl); font-weight: 600; box-shadow: none; }
+  html #page button.border { border-color: var(--d-ctl-line); border-radius: var(--d-ctl); }
+  html #page button.border:hover:not(:disabled) { background: var(--d-sub); }
+  /* 구분 선택(농가 구분·성별) = 알약 */
+  html #page :is(#member-seg, #gender-seg), html #farm-scope { background: #E9ECF0; border: 0 !important; border-radius: 999px; padding: 4px; gap: 2px; overflow: visible !important; }
+  html #page :is(#member-seg, #gender-seg) button, html #farm-scope button { border-radius: 999px; }
+  /* KPI 타일 */
+  html .kpi-tiles > div { border-radius: var(--d-card); padding-top: 1rem; padding-bottom: 1rem; }
+  html .kpi-tiles > div:nth-child(4n+1) { background: #EAF2FC; }
+  html .kpi-tiles > div:nth-child(4n+2) { background: #E9F6EE; }
+  html .kpi-tiles > div:nth-child(4n+3) { background: #FEF6DA; }
+  html .kpi-tiles > div:nth-child(4n+4) { background: #F1ECFA; }
+}
