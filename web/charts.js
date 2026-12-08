@@ -22,7 +22,7 @@ function diffColor(d, metric) {
 }
 
 // 마우스·손가락을 댔을 때 나오는 말풍선: 검은 바탕, 모서리 4px
-const TOOLTIP = { backgroundColor: "#000", cornerRadius: 4, padding: { x: 12, y: 7 }, titleFont: { size: 11, weight: "500" }, bodyFont: { size: 12 }, boxPadding: 4, usePointStyle: true };
+const TOOLTIP = { backgroundColor: "#171A1F", cornerRadius: 10, padding: { x: 12, y: 7 }, titleFont: { size: 11, weight: "500" }, bodyFont: { size: 12 }, boxPadding: 4, usePointStyle: true };
 
 const lastIndex = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (has(arr[i])) return i; return -1; };
 
@@ -101,9 +101,9 @@ export function lineChart(canvas, { labels, farm, national, yTitle, metric, farm
   return new Chart(canvas, {
     type: "line",
     data: { labels, datasets: [
-      { label: farmLabel, data: farm, borderColor: C.farm, backgroundColor: C.farm, borderWidth: 2.5, tension: 0, spanGaps: true, order: 1,
-        pointRadius: (c) => (c.dataIndex === last ? 5 : 3.5), pointHoverRadius: 6, pointBackgroundColor: C.farm, pointBorderColor: "#fff", pointBorderWidth: 1.5 },
-      { label: "전국", data: national, borderColor: C.nat, backgroundColor: C.nat, borderWidth: 1.5, borderDash: [5, 4], tension: 0, spanGaps: true, order: 2,
+      { label: farmLabel, data: farm, borderColor: C.farm, backgroundColor: "rgba(31,107,94,0.10)", fill: "start", borderWidth: 2.75, tension: 0.35, spanGaps: true, order: 1, borderCapStyle: "round", borderJoinStyle: "round",
+        pointRadius: (c) => (c.dataIndex === last ? 6 : 3), pointHoverRadius: 7, pointBackgroundColor: C.farm, pointBorderColor: "#fff", pointBorderWidth: (c) => (c.dataIndex === last ? 3 : 1.5) },
+      { label: "전국", data: national, borderColor: C.nat, backgroundColor: C.nat, borderWidth: 1.5, borderDash: [5, 4], tension: 0.35, spanGaps: true, order: 2,
         pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: C.nat, pointBorderColor: "#fff", pointBorderWidth: 1.5 },
     ] },
     options: {
@@ -122,7 +122,7 @@ export function lineChart(canvas, { labels, farm, national, yTitle, metric, farm
         } },
       },
       scales: {
-        y: { grace: "10%", border: { display: false }, grid: { color: C.grid, drawTicks: false },
+        y: { grace: "10%", border: { display: false }, grid: { color: "#E9ECF0", drawTicks: false, borderDash: [3, 4] },
              ticks: { color: C.label, maxTicksLimit: 5, padding: 8 }, title: { display: true, text: yTitle, color: C.label, font: { size: 12 } } },
         x: { offset: true, border: { color: C.axis }, grid: { display: false }, ticks: { color: C.ink, padding: 8, font: { size: 13 } } },
       },
@@ -140,7 +140,7 @@ export function compareChart(canvas, { labels, values, national, valueLabel, met
   const max = Math.max(0, ...[...values, ...national].filter(has));
   return new Chart(canvas, {
     type: "bar",
-    data: { labels, datasets: [{ data: values, backgroundColor: C.farm, borderRadius: 4, borderSkipped: "start", barThickness: 22 }] },
+    data: { labels, datasets: [{ data: values, backgroundColor: C.farm, borderRadius: 11, borderSkipped: false, barThickness: 22 }] },
     options: {
       indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: false,
       layout: { padding: { right: padRight(), top: 4, bottom: 4 } },
@@ -155,7 +155,16 @@ export function compareChart(canvas, { labels, values, national, valueLabel, met
       scales: { x: { display: false, beginAtZero: true, max: max * 1.02 || undefined },
                 y: { border: { display: false }, grid: { display: false }, ticks: { color: C.ink, padding: 6, font: { size: 13 } } } },
     },
-    plugins: [{ id: "compareLabels", afterDatasetsDraw(chart) {
+    plugins: [{ id: "compareTrack", beforeDatasetsDraw(chart) {          // 막대 뒤 옅은 알약 바탕(전체 길이 대비 감각)
+      const { ctx, chartArea } = chart;
+      ctx.save(); ctx.fillStyle = "#F1F3F6";
+      chart.getDatasetMeta(0).data.forEach((bar) => {
+        const h = bar.height, r = h / 2;
+        const w = Math.max(h, chart.scales.x.getPixelForValue(chart.scales.x.max) - chartArea.left);
+        ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(chartArea.left, bar.y - r, w, h, r); else ctx.rect(chartArea.left, bar.y - r, w, h); ctx.fill();
+      });
+      ctx.restore();
+    } }, { id: "compareLabels", afterDatasetsDraw(chart) {
       const { ctx } = chart, xs = chart.scales.x;
       ctx.save(); ctx.textBaseline = "middle"; ctx.textAlign = "left";
       chart.getDatasetMeta(0).data.forEach((bar, i) => {
@@ -164,7 +173,7 @@ export function compareChart(canvas, { labels, values, national, valueLabel, met
         let x = bar.x;
         if (has(n)) {                                   // 전국 평균 세로 선
           const nx = xs.getPixelForValue(n);
-          ctx.strokeStyle = C.ink; ctx.lineWidth = 2;
+          ctx.strokeStyle = "#171A1F"; ctx.lineWidth = 2.5; ctx.lineCap = "round";
           ctx.beginPath(); ctx.moveTo(nx, bar.y - bar.height / 2 - 5); ctx.lineTo(nx, bar.y + bar.height / 2 + 5); ctx.stroke();
           x = Math.max(x, nx);
         }
