@@ -104,3 +104,14 @@ input, select, textarea { font-size: 16px; }
 .kpi-tiles > div:nth-child(4n+2) { background: #E6F4EC; }
 .kpi-tiles > div:nth-child(4n+3) { background: #FFF4D6; }
 .kpi-tiles > div:nth-child(4n+4) { background: #F0EAFA; }
+
+/* ── 12-08 차트·표 'B 안' (안티그래비티 neon 시안 B) — 차트는 charts.js(Chart.js)에서 곡선·옅은 면·둥근 막대, 표는 아래 ──
+   표 머리는 회색 글자, 행 구분은 옅은 선, 올린 행은 둥글게 강조, 합계·평균줄은 옅은 면. 화면 전용. */
+@media screen {
+  html #page .table-wrap table thead th { color: #848E9C; font-size: .75rem; font-weight: 600; letter-spacing: -0.01em; border-bottom-color: #ECEEF2; }
+  html #page .table-wrap table tbody td { border-color: #F3F4F6; font-variant-numeric: tabular-nums; }
+  html #page .table-wrap table tbody tr:hover > td { background: #F7F8FA; }
+  html #page .table-wrap table tbody tr:hover > td:first-child { border-radius: 12px 0 0 12px; }
+  html #page .table-wrap table tbody tr:hover > td:last-child { border-radius: 0 12px 12px 0; }
+  html #page canvas { border-radius: 12px; }
+}
