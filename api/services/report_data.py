@@ -8,7 +8,6 @@
 import json
 import logging
 import time
-import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date
 
@@ -129,9 +128,9 @@ def eumseong_prices(year, get=None):
     if hit and time.time() - hit[0] < 86400:
         return hit[1]
     try:
-        url = (f"http://data.ekape.or.kr/openapi-data/service/user/grade/auct/cattle"
+        url = (f"{ekape.EKAPE_HOST}/openapi-data/service/user/grade/auct/cattle"
                f"?startYmd={year}0101&endYmd={year}1231&qgradeYn=Y&ServiceKey={key}")
-        xml = get(url) if get else urllib.request.urlopen(url, timeout=8).read()
+        xml = get(url) if get else ekape._http_get(url, timeout=8)     # 중계가 있으면 중계로
         grade_map = {"1++": "1++", "1+": "1+", "1": "1", "2": "2", "3": "3", "D": "등외"}
         prices = {}
         for item in ET.fromstring(xml).findall(".//item"):

@@ -9,6 +9,7 @@ import math
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -119,9 +120,38 @@ def parse_grade(xml_text: str, animal_no: str) -> dict | None:
     }
 
 
-def _http_get(url: str) -> str:
-    with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:
+EKAPE_HOST = "http://data.ekape.or.kr"
+
+
+def relay() -> tuple[str, str] | None:
+    """Cloudflare Worker 중계 (deploy/ekape-relay). 집 미니PC IP 에서 축평원 연결이 자주 막혀(2026-12) 이 길로 돌린다.
+    EKAPE_RELAY_URL·EKAPE_RELAY_SECRET 이 둘 다 있을 때만 쓴다. 없으면 예전처럼 직접 부른다."""
+    url, secret = config.secret("EKAPE_RELAY_URL").rstrip("/"), config.secret("EKAPE_RELAY_SECRET")
+    return (url, secret) if url and secret else None
+
+
+def _open(req, timeout) -> str:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8")
+
+
+def _http_get(url: str, timeout: float = TIMEOUT) -> str:
+    """축평원 주소를 받아 응답 글을 돌려준다. 중계가 설정돼 있으면 중계를 거친다.
+    - 중계가 '축평원 응답 없음'(504)을 주면 축평원이 내려간 것이라 시간 초과로 본다 (직접 다시 묻지 않는다).
+    - 중계 자체가 고장(연결 안 됨·403 등)이면 경고를 남기고 직접 부른다 — 중계가 망가져도 조회가 예전만큼은 된다."""
+    r = relay()
+    if r and url.startswith(EKAPE_HOST):
+        req = urllib.request.Request(r[0] + url[len(EKAPE_HOST):],
+                                     headers={"X-Relay-Secret": r[1], "User-Agent": "hanwoo-consulting"})
+        try:
+            return _open(req, timeout)
+        except urllib.error.HTTPError as e:
+            if e.code == 504:
+                raise TimeoutError("축평원 응답 없음 (중계)") from None
+            log.warning("축평원 중계 오류 HTTP %s — 직접 조회로 넘어감", e.code)
+        except Exception as e:                   # 중계까지 못 감 — 키가 든 주소는 기록하지 않는다
+            log.warning("축평원 중계 연결 실패 (%s) — 직접 조회로 넘어감", type(e).__name__)
+    return _open(url, timeout)
 
 
 def fetch_one(animal_no: str, key: str, get=_http_get) -> tuple[dict | None, str]:
