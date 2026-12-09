@@ -68,3 +68,28 @@ def farm_create(body: FarmIn, conn=Depends(get_conn)):
     except FarmError as e:
         raise HTTPException(status_code=409 if "이미" in str(e) else 422, detail=str(e)) from None
     return {"id": new_id, "name": body.name.strip(), "backup": backup.run("신규 농가 등록")}
+
+
+class FarmEditIn(BaseModel):
+    name: str = Field(max_length=60)
+    address: str = Field("", max_length=200)
+    total_heads: int = Field(0, ge=0, le=100000)
+    confirm_duplicate: bool = False
+
+
+@router.get("/farms/{farm_id}")
+def farm_get(farm_id: int, conn=Depends(get_conn)):
+    f = datamgmt.get_farm(conn, farm_id)
+    if not f:
+        raise HTTPException(status_code=404, detail="농가를 찾을 수 없습니다.")
+    return f
+
+
+@router.put("/farms/{farm_id}")
+def farm_update(farm_id: int, body: FarmEditIn, conn=Depends(get_conn)):
+    try:
+        f = datamgmt.update_farm(conn, farm_id, body.model_dump())
+    except FarmError as e:
+        msg = str(e)
+        raise HTTPException(status_code=404 if "찾을 수 없" in msg else 409 if "이미" in msg else 422, detail=msg) from None
+    return {"farm": f, "backup": backup.run("농가 정보 수정")}

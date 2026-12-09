@@ -120,5 +120,36 @@ class DataApiTest(unittest.TestCase):
         self.assertEqual(len(self.client.get("/api/farms").json()["farms"]), 3)
 
 
+class FarmEditTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = memory_db()
+
+    def test_get_and_update_name_address_heads(self):
+        f = dm.get_farm(self.conn, 1)
+        self.assertEqual((f["name"], f["address"], f["total_heads"], f["code"]), ("가농가", "", 0, "M0000001"))
+        r = dm.update_farm(self.conn, 1, {"name": " 새농가 ", "address": "경북 영천시 어딘가 12", "total_heads": "85"})
+        self.assertEqual((r["name"], r["address"], r["total_heads"]), ("새농가", "경북 영천시 어딘가 12", 85))
+        self.assertEqual(self.conn.execute("SELECT farm_code FROM farms WHERE id=1").fetchone()[0], "M0000001")   # 번호는 그대로
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM shipment_records WHERE farm_id=1").fetchone()[0], 2)  # 출하성적도 그대로
+
+    def test_validation(self):
+        for bad, msg in (({"name": "  ", "address": "", "total_heads": 1}, "농가명"), ({"name": "가", "address": "", "total_heads": "abc"}, "숫자"),
+                         ({"name": "가", "address": "", "total_heads": -1}, "이상"), ({"name": "가" * 61, "address": "", "total_heads": 1}, "60자"),
+                         ({"name": "가", "address": "x" * 201, "total_heads": 1}, "200자")):
+            with self.assertRaises(dm.FarmError) as cx:
+                dm.update_farm(self.conn, 1, bad)
+            self.assertIn(msg, str(cx.exception))
+        with self.assertRaises(dm.FarmError):
+            dm.update_farm(self.conn, 99, {"name": "가", "address": "", "total_heads": 1})
+
+    def test_duplicate_name_needs_confirm_and_self_name_ok(self):
+        dm.update_farm(self.conn, 1, {"name": "가농가", "address": "주소", "total_heads": 5})          # 자기 이름 그대로는 중복이 아니다
+        with self.assertRaises(dm.FarmError) as cx:
+            dm.update_farm(self.conn, 1, {"name": "나농가", "address": "", "total_heads": 5})
+        self.assertIn("이미 같은 이름", str(cx.exception))
+        r = dm.update_farm(self.conn, 1, {"name": "나농가", "address": "", "total_heads": 5, "confirm_duplicate": True})
+        self.assertEqual(r["name"], "나농가")
+
+
 if __name__ == "__main__":
     unittest.main()

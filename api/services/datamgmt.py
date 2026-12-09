@@ -125,6 +125,45 @@ def create_farm(conn, d: dict, now: datetime | None = None) -> int:
     return new_id
 
 
+def get_farm(conn, farm_id: int) -> dict | None:
+    """농가 기본정보(수정 화면용): 농가명·주소·사육두수와 참고용 번호·대표자·지역."""
+    r = conn.execute("SELECT id, farm_name, address, total_heads, farm_code, owner_name, region FROM farms WHERE id = ?", (farm_id,)).fetchone()
+    if not r:
+        return None
+    return {"id": r[0], "name": r[1] or "", "address": r[2] or "", "total_heads": int(r[3] or 0), "code": r[4] or "", "owner": r[5] or "", "region": r[6] or ""}
+
+
+def update_farm(conn, farm_id: int, d: dict) -> dict:
+    """농가명·주소·사육두수를 고친다. 번호·출하성적·조사표는 농가 ID 로 이어져 있어 이름을 바꿔도 그대로다.
+    같은 이름의 다른 농가가 있으면 confirm_duplicate 가 없는 한 막는다."""
+    name = str(d.get("name", "")).strip()
+    address = str(d.get("address", "")).strip()
+    if not name:
+        raise FarmError("농가명을 넣어주세요.")
+    if len(name) > 60 or len(address) > 200:
+        raise FarmError("농가명은 60자, 주소는 200자까지 쓸 수 있습니다.")
+    try:
+        heads = int(d.get("total_heads", 0))
+    except (TypeError, ValueError):
+        raise FarmError("사육두수는 숫자로 넣어주세요.") from None
+    if not 0 <= heads <= 100000:
+        raise FarmError("사육두수는 0 이상 100000 이하로 넣어주세요.")
+    if not conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone():
+        raise FarmError("농가를 찾을 수 없습니다.")
+    if not d.get("confirm_duplicate"):
+        other = conn.execute("SELECT id, farm_name, farm_code FROM farms WHERE farm_name = ? AND id <> ?", (name, farm_id)).fetchone()
+        if other:
+            raise FarmError(f"이미 같은 이름의 다른 농가가 있습니다: {other[1]} (조합원번호 {other[2] or '미입력'}).")
+    try:
+        conn.execute("UPDATE farms SET farm_name = ?, address = ?, total_heads = ? WHERE id = ?", (name, address, heads, farm_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    log.info("농가 정보 수정: id %s", farm_id)
+    return get_farm(conn, farm_id)
+
+
 def region_from_surveys(conn) -> dict:
     """기존 앱처럼 농가 지역은 조사표에 적힌 가장 최근(조사일 기준) 지역으로 보여 준다. {농가ID: 지역}"""
     import json
