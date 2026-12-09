@@ -143,9 +143,71 @@ class EkapeTest(unittest.TestCase):
     def test_fetch_many_keeps_input_order(self):
         resp = {"animalNo=002000000009": ISSUE_XML.format("A-9"), "issueNo=A-9": GRADE_XML.format(sex="거세", cost="1"),
                 "animalNo=002000000007": ISSUE_XML.format("A-7"), "issueNo=A-7": GRADE_XML.format(sex="암", cost="1")}
-        found, failed = ekape.fetch_many(["002000000009", "002000000008", "002000000007"], "KEY", fake_get(resp))
+        found, failed = ekape.fetch_many(["002000000009", "002000000008", "002000000007"], "KEY", fake_get(resp), sleep=lambda s: None, interval=0)
         self.assertEqual([r["animal_no"] for r in found], ["002000000009", "002000000007"])
         self.assertEqual([f["animal_no"] for f in failed], ["002000000008"])
+
+    # --- 천천히 조회 · 연결 실패한 개체 다시 조회 ---
+    def _flaky(self, fail_first, calls):
+        """fail_first: 번호 → 처음 몇 번의 호출은 시간 초과로 실패시킬지. calls 에 호출 기록을 쌓는다."""
+        resp = {"animalNo=002000000009": ISSUE_XML.format("A-9"), "issueNo=A-9": GRADE_XML.format(sex="거세", cost="1"),
+                "animalNo=002000000007": ISSUE_XML.format("A-7"), "issueNo=A-7": GRADE_XML.format(sex="암", cost="1")}
+        base, left = fake_get(resp), dict(fail_first)
+
+        def get(url):
+            calls.append(url)
+            for no, n in list(left.items()):
+                if f"animalNo={no}" in url and n > 0:
+                    left[no] = n - 1
+                    raise TimeoutError("timed out")
+            return base(url)
+        return get
+
+    def test_timed_out_animals_are_retried_and_succeed(self):
+        calls, waits = [], []
+        found, failed = ekape.fetch_many(["002000000009", "002000000007"], "KEY", self._flaky({"002000000009": 2}, calls),
+                                         sleep=waits.append, interval=0)
+        self.assertEqual([r["animal_no"] for r in found], ["002000000009", "002000000007"])   # 두 번 실패하고 세 번째에 성공
+        self.assertEqual(failed, [])
+        self.assertEqual(waits, [ekape.RETRY_WAIT, ekape.RETRY_WAIT * 2])                     # 3초, 6초 기다림
+        self.assertEqual(sum("animalNo=002000000007" in u for u in calls), 1)                 # 이미 성공한 개체는 다시 묻지 않는다
+
+    def test_gives_up_after_retry_rounds_and_says_so(self):
+        calls, waits = [], []
+        found, failed = ekape.fetch_many(["002000000009", "002000000007"], "KEY", self._flaky({"002000000009": 99}, calls),
+                                         sleep=waits.append, interval=0)
+        self.assertEqual([r["animal_no"] for r in found], ["002000000007"])
+        self.assertEqual(sum("animalNo=002000000009" in u for u in calls), 1 + ekape.RETRY_ROUNDS)
+        self.assertIn("연결 실패 (TimeoutError)", failed[0]["reason"])
+        self.assertIn(f"{ekape.RETRY_ROUNDS}회 다시 조회해도 실패", failed[0]["reason"])
+
+    def test_definite_failures_are_not_retried(self):
+        calls, waits = [], []
+        found, failed = ekape.fetch_many(["002000000008"], "KEY", self._flaky({}, calls), sleep=waits.append, interval=0)
+        self.assertEqual(len(calls), 1)                      # 기록 없음은 몇 번을 물어도 같다
+        self.assertEqual(waits, [])
+        self.assertIn("등급판정 기록 없음", failed[0]["reason"])
+
+    def test_server_down_stops_early_instead_of_hanging(self):
+        calls, waits = [], []
+        nos = [f"00200000{i:04d}" for i in range(40)]
+        found, failed = ekape.fetch_many(nos, "KEY", lambda url: (calls.append(url), (_ for _ in ()).throw(TimeoutError("timed out")))[0],
+                                         sleep=waits.append, interval=0)
+        self.assertEqual(found, [])
+        self.assertEqual(len(failed), 40)                                   # 입력한 개체는 전부 실패로 돌려준다
+        self.assertLess(len(calls), 40)                                     # 하지만 40번 다 시간 초과를 기다리지는 않는다
+        self.assertEqual(waits, [])                                         # 서버가 통째로 응답하지 않으면 다시 기다리지도 않는다
+        self.assertTrue(all("연결 실패" in f["reason"] for f in failed))
+
+    def test_requests_are_spaced_by_interval(self):
+        waits = []
+        paced = ekape._paced(lambda url: "x", 0.3, waits.append)
+        for _ in range(3):
+            paced("u")
+        self.assertEqual(len(waits), 2)                                     # 첫 요청은 바로, 이어지는 둘은 간격만큼 뒤로 미룬다
+        # 가짜 sleep 은 시계를 흘려보내지 않으므로 기다림이 0.3초, 0.6초로 쌓인다 (실제로는 앞 요청이 그만큼 기다린 뒤다)
+        self.assertAlmostEqual(waits[0], 0.3, delta=0.05)
+        self.assertAlmostEqual(waits[1], 0.6, delta=0.05)
 
 
 class SaveApiTest(unittest.TestCase):

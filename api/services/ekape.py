@@ -7,6 +7,8 @@
 import logging
 import math
 import re
+import threading
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -17,8 +19,13 @@ from .. import config
 log = logging.getLogger("consulting.ekape")
 
 BASE = "http://data.ekape.or.kr/openapi-data/service/user/grade/confirm"
-TIMEOUT = 6           # 기존 앱과 같다 (요청 하나당 초)
-WORKERS = 4           # 동시에 묻는 수. 공공데이터 포털이 막지 않도록 작게 둔다
+TIMEOUT = 10          # 요청 하나당 초 (기존 앱은 6초였는데 시간 초과가 잦아 늘렸다)
+WORKERS = 2           # 동시에 묻는 수. 축평원이 몰리는 요청을 막거나 느려지지 않도록 작게 둔다
+INTERVAL = 0.3        # 요청을 시작하는 간격(초). 동시 요청이 2개여도 이 간격 아래로는 보내지 않는다
+RETRY_ROUNDS = 2      # 연결 실패(시간 초과 등)한 개체를 다시 조회하는 횟수
+RETRY_WAIT = 3        # 다시 조회하기 전에 기다리는 초 (1회차 3초, 2회차 6초)
+BREAKER = 6           # 한 차례에서 성공 없이 연달아 이만큼 연결 실패하면 서버가 내려간 것으로 보고 그 차례를 끊는다
+CONN_FAIL = "축평원 연결 실패"
 MAX_LOOKUP = 200      # 한 번에 조회할 수 있는 최대 두수 (휴대폰에서 너무 오래 기다리지 않게)
 
 
@@ -142,11 +149,73 @@ def fetch_one(animal_no: str, key: str, get=_http_get) -> tuple[dict | None, str
         return None, f"축평원 연결 실패 ({type(e).__name__})"
 
 
-def fetch_many(animal_nos: list[str], key: str, get=_http_get) -> tuple[list[dict], list[dict]]:
-    """여러 두를 동시에 조회. 반환: (성공 성적 목록, [{animal_no, reason}] 실패 목록) — 둘 다 입력 순서를 지킨다."""
+def is_connection_failure(reason: str) -> bool:
+    """통신 오류·시간 초과로 못 받은 경우(다시 물어볼 만한 것). 기록 없음·형식 오류 같은 확정 실패는 아니다."""
+    return reason.startswith(CONN_FAIL)
+
+
+def _paced(get, interval, sleep):
+    """요청을 시작하는 시각을 interval 초 간격으로 벌려 주는 get (스레드가 여러 개여도 전체 기준)."""
+    lock = threading.Lock()
+    nxt = [0.0]
+
+    def paced(url):
+        if interval > 0:
+            with lock:
+                now = time.monotonic()
+                wait = max(0.0, nxt[0] - now)
+                nxt[0] = max(now, nxt[0]) + interval
+            if wait:
+                sleep(wait)
+        return get(url)
+    return paced
+
+
+def _round(animal_nos, key, get):
+    """한 차례 조회. 반환: ([(성적|None, 이유)...], 중단 여부). 성공 없이 연결 실패만 BREAKER 번 이어지면 나머지는 묻지 않고 끊는다."""
+    lock = threading.Lock()
+    state = {"streak": 0, "ok": 0, "stop": False}
+
+    def one(n):
+        if state["stop"]:
+            return None, f"{CONN_FAIL} (서버 응답 없음)"
+        rec, why = fetch_one(n, key, get)
+        with lock:
+            if why and is_connection_failure(why):
+                state["streak"] += 1
+                if state["streak"] >= BREAKER and state["ok"] == 0:
+                    state["stop"] = True
+            else:
+                state["streak"] = 0
+                state["ok"] += 1             # 기록 없음 같은 확정 답도 서버가 살아 있다는 뜻이다
+        return rec, why
+
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        results = list(pool.map(lambda n: fetch_one(n, key, get), animal_nos))
+        out = list(pool.map(one, animal_nos))
+    return out, state["stop"]
+
+
+def fetch_many(animal_nos: list[str], key: str, get=_http_get, sleep=time.sleep, interval=None) -> tuple[list[dict], list[dict]]:
+    """여러 두를 천천히(간격을 두고) 조회하고, 연결 실패한 개체는 잠시 뒤 다시 조회한다.
+    반환: (성공 성적 목록, [{animal_no, reason}] 실패 목록) — 둘 다 입력 순서를 지킨다. sleep·interval 은 시험에서 바꿔 끼운다."""
+    paced = _paced(get, INTERVAL if interval is None else interval, sleep)
+    results: list = [None] * len(animal_nos)
+    pending = list(range(len(animal_nos)))
+    retries = 0
+    for attempt in range(RETRY_ROUNDS + 1):
+        if attempt:
+            sleep(RETRY_WAIT * attempt)
+        out, stopped = _round([animal_nos[i] for i in pending], key, paced)
+        retries = attempt                      # 첫 차례(0)는 재조회가 아니다
+        for i, res in zip(pending, out):
+            results[i] = res
+        pending = [i for i in pending if results[i][0] is None and is_connection_failure(results[i][1])]
+        if not pending or stopped:             # 다 됐거나, 서버가 통째로 응답하지 않으면 더 기다리지 않는다
+            break
+        log.info("축평원 연결 실패 %d두 — %d초 뒤 다시 조회 (%d/%d회)", len(pending), RETRY_WAIT * (attempt + 1), attempt + 1, RETRY_ROUNDS)
+    results = [(r, why + (f" · {retries}회 다시 조회해도 실패" if retries and not r and is_connection_failure(why) else ""))
+               for r, why in results]
     found = [r for r, _ in results if r]
     failed = [{"animal_no": n, "reason": why} for n, (r, why) in zip(animal_nos, results) if not r]
-    log.info("축평원 조회 %d두: 성공 %d, 실패 %d", len(animal_nos), len(found), len(failed))
+    log.info("축평원 조회 %d두: 성공 %d, 실패 %d (다시 조회 %d회)", len(animal_nos), len(found), len(failed), retries)
     return found, failed
