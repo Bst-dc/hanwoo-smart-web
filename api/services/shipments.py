@@ -34,7 +34,8 @@ SELECT slaughter_year AS year,
     ROUND(AVG(backfat), 1) AS backfat,
     ROUND(SUM(CASE WHEN grade_quality IN ('1++', '1+') THEN 1 ELSE 0 END)*100.0/COUNT(id), 1) AS q1plus,
     ROUND(SUM(CASE WHEN grade_yield = 'C' THEN 1 ELSE 0 END)*100.0/COUNT(id), 1) AS c_grade,
-    ROUND(AVG(month_age), 1) AS month_age
+    ROUND(AVG(month_age), 1) AS month_age,
+    COUNT(id) AS heads
 FROM shipment_records
 """
 
@@ -215,7 +216,8 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
                        "national": [_nat_value(nat, k, y) for y in recent]} for k, _ in TREND_METRICS},
     }
     out["trend"]["table"] = [
-        {"year": y, "farm": [_f1(yearly[y][k]) if y in yearly else "-" for k, _ in TREND_METRICS],
+        {"year": y, "heads": int(yearly[y]["heads"]) if y in yearly else 0,        # 그 해 농가 출하 두수 (비교 성별 기준)
+         "farm": [_f1(yearly[y][k]) if y in yearly else "-" for k, _ in TREND_METRICS],
          "national": [_f1(_nat_value(nat, k, y)) for k, _ in TREND_METRICS]} for y in recent]
 
     # 수익성 임팩트: 도체중 격차 × kg당 21,000원 (int() 는 0 쪽으로 자른다 — 기존 앱과 같음)

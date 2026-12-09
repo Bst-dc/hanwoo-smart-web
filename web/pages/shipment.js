@@ -1,9 +1,9 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=82fd3f9e56";
-import { keep, lineChart } from "../charts.js?v=82fd3f9e56";
-import { renderInput } from "./shipment_input.js?v=82fd3f9e56";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=82fd3f9e56";
+import { api, card, esc, num, table } from "../api.js?v=98504d88b1";
+import { keep, lineChart } from "../charts.js?v=98504d88b1";
+import { renderInput } from "./shipment_input.js?v=98504d88b1";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=98504d88b1";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
@@ -43,8 +43,9 @@ function profitCard(p, count) {
 }
 
 function trendTable(t) {
-  const columns = ["연도", "구분", ...t.metrics.map((m) => m.label)];
-  const rows = t.table.flatMap((r) => [[`${r.year}년`, "농가", ...r.farm], [`${r.year}년`, "전국", ...r.national]]);
+  // 출하두수는 농가 줄에만 (전국 평균에는 두수가 없다)
+  const columns = ["연도", "구분", "출하두수", ...t.metrics.map((m) => m.label)];
+  const rows = t.table.flatMap((r) => [[`${r.year}년`, "농가", `${num(r.heads ?? 0)}두`, ...r.farm], [`${r.year}년`, "전국", "-", ...r.national]]);
   return table({ columns, rows }, { align: Object.fromEntries(columns.map((c, i) => [c, i < 2 ? "left" : "center"])) });
 }
 

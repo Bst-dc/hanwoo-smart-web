@@ -1,6 +1,6 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=82fd3f9e56";
+import { esc, num } from "./api.js?v=98504d88b1";
 
 const CSS = `
 @page { size: A4; margin: 14mm; }
@@ -39,8 +39,9 @@ function compareTable(rows) {
 }
 
 function trendTable(t) {
-  const head = ["연도", "구분", ...t.metrics.map((m) => m.label)];
-  const rows = t.table.flatMap((r) => [[`${r.year}년`, "농가", ...r.farm], [`${r.year}년`, "전국", ...r.national]]);
+  // 출하두수는 농가 줄에만 (전국 평균에는 두수가 없다)
+  const head = ["연도", "구분", "출하두수", ...t.metrics.map((m) => m.label)];
+  const rows = t.table.flatMap((r) => [[`${r.year}년`, "농가", `${(r.heads ?? 0).toLocaleString("ko-KR")}두`, ...r.farm], [`${r.year}년`, "전국", "-", ...r.national]]);
   return `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) =>
     `<tr>${r.map((v, i) => `<td class="${i < 2 ? "l" : ""}">${esc(v === null || v === undefined || v === "" ? "-" : v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
