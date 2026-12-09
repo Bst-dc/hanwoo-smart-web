@@ -115,6 +115,7 @@ class ShipmentsTest(unittest.TestCase):
         self.assertEqual(t["table"][0]["year"], 2024)
         self.assertEqual(t["table"][0]["farm"][0], "410.0")
         self.assertEqual(t["table"][1]["national"][4], "71.3")              # 2025 전국 1+이상
+        self.assertEqual([r["heads"] for r in t["table"]], [2, 2])            # 연도별 거세 두수 (2025 암소 c1 은 세지 않는다)
 
     def test_single_year_uses_that_years_national(self):
         d = self.build(1, year=2025)
