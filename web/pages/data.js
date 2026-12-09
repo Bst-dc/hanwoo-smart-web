@@ -1,6 +1,6 @@
 // 데이터 관리 · 백업 — 표 미리보기, CSV·DB 파일 내려받기, 신규 농가 등록.
 // 범위는 농가 선택을 따른다 ('전체 농가'면 전부). 열·파일 이름은 기존 앱과 같다.
-import { api, card, esc, flash, num, table } from "../api.js?v=f52bed7c29";
+import { api, card, esc, flash, num, table } from "../api.js?v=b9ad5a328f";
 
 const btn = "rounded-xl px-4 py-3 min-h-[48px] text-sm font-semibold disabled:opacity-50";
 const inputCls = "w-full rounded-xl border border-line bg-white px-3 py-2";
@@ -92,7 +92,7 @@ function bindNewFarm(el, ctx) {
   });
 }
 
-// 선택한 농가의 기본정보(농가명·주소·사육두수) 수정. 번호·출하성적·조사표는 농가 ID 로 이어져 있어 이름을 바꿔도 그대로다.
+// 선택한 농가의 기본정보(조합원번호·농가명·주소·사육두수) 수정. 출하성적·조사표는 농가 ID 로 이어져 있어 이름·번호를 바꿔도 그대로다.
 async function bindEditFarm(el, ctx) {
   const host = el.querySelector("#ef");
   if (!host) return;
@@ -108,10 +108,12 @@ async function bindEditFarm(el, ctx) {
     <details id="ef-box" class="rounded-2xl bg-white border border-line p-4" open>
       <summary class="cursor-pointer font-semibold">농가 정보 수정 — ${esc(f.name)}</summary>
       <form id="ef-form" class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" novalidate>
+        <div><label class="block text-sm text-muted mb-1" for="ef-code">조합원번호 *</label><input id="ef-code" class="${inputCls} kpi-value" value="${esc(f.code)}" maxlength="30" required></div>
         <div><label class="block text-sm text-muted mb-1" for="ef-name">농가명 *</label><input id="ef-name" class="${inputCls}" value="${esc(f.name)}" maxlength="60" required></div>
-        <div class="lg:col-span-2"><label class="block text-sm text-muted mb-1" for="ef-address">주소</label><input id="ef-address" class="${inputCls}" value="${esc(f.address)}" placeholder="예: 경북 영천시 청통면 …" maxlength="200"></div>
+        <div><label class="block text-sm text-muted mb-1" for="ef-address">주소</label><input id="ef-address" class="${inputCls}" value="${esc(f.address)}" placeholder="예: 경북 영천시 청통면 …" maxlength="200"></div>
         <div><label class="block text-sm text-muted mb-1" for="ef-heads">사육두수</label><input id="ef-heads" type="number" inputmode="numeric" min="0" max="100000" class="${inputCls} kpi-value" value="${f.total_heads}"></div>
-        <p class="text-xs text-muted sm:col-span-2 lg:col-span-2 self-end">조합원번호 ${esc(f.code || "미입력")}${f.owner ? ` · 대표자 ${esc(f.owner)}` : ""}${f.region ? ` · 지역 ${esc(f.region)}` : ""} (여기서는 바꾸지 않습니다). 이름을 바꿔도 출하성적과 조사표는 그대로 이어집니다.</p>
+        <p class="text-xs text-muted sm:col-span-2 lg:col-span-3">${f.owner ? `대표자 ${esc(f.owner)}` : ""}${f.region ? ` · 지역 ${esc(f.region)}` : ""}${f.owner || f.region ? " (여기서는 바꾸지 않습니다). " : ""}이름이나 번호를 바꿔도 출하성적과 조사표는 그대로 이어집니다.
+          <b>조합원번호를 바꾸면</b> 출하성적 분석앱이 보내 준 근내지방도 신호 카드는 번호로 농가를 찾기 때문에, 분석앱의 번호도 같이 바뀌기 전까지 이 농가에서 보이지 않을 수 있습니다.</p>
         <div id="ef-dup" class="sm:col-span-2 lg:col-span-3"></div>
         <button id="ef-save" type="submit" class="${btn} sm:col-span-2 lg:col-span-3 lg:justify-self-start lg:px-8 bg-brand text-white">수정 내용 저장</button>
       </form>
@@ -121,17 +123,20 @@ async function bindEditFarm(el, ctx) {
     e.preventDefault();
     const name = host.querySelector("#ef-name").value.trim();
     if (!name) { flash(errBox("농가명을 넣어주세요.")); window.scrollTo(0, 0); return; }
+    const code = host.querySelector("#ef-code").value.trim();
+    if (!code) { flash(errBox("조합원번호는 비울 수 없습니다.")); window.scrollTo(0, 0); return; }
+    if (code !== (f.code || "") && !window.confirm(`조합원번호를 '${f.code || "미입력"}' → '${code}' 로 바꿉니다.\n분석앱의 근내지방도 신호 카드는 번호로 이어지므로 분석앱 번호와 달라지면 보이지 않을 수 있습니다. 바꿀까요?`)) return;
     const heads = host.querySelector("#ef-heads").value.trim();
     if (heads !== "" && !/^\d+$/.test(heads)) { flash(errBox("사육두수는 0 이상의 숫자로 넣어주세요.")); window.scrollTo(0, 0); return; }
     const save = host.querySelector("#ef-save");
     save.disabled = true; save.textContent = "저장 중…";
     try {
       const r = await api(`/api/farms/${farm.id}`, { method: "PUT", body: JSON.stringify({
-        name, address: host.querySelector("#ef-address").value.trim(), total_heads: Number(heads) || 0,
+        code, name, address: host.querySelector("#ef-address").value.trim(), total_heads: Number(heads) || 0,
         confirm_duplicate: !!host.querySelector("#ef-confirm")?.checked }) });
       const b = r.backup;
       await ctx.onSaved();
-      flash(`<div class="rounded-xl border border-brand-line bg-brand-tint p-3 mb-3 text-sm"><b>${esc(r.farm.name)}</b> 농가 정보를 저장했습니다 (사육 ${num(r.farm.total_heads)}두).
+      flash(`<div class="rounded-xl border border-brand-line bg-brand-tint p-3 mb-3 text-sm"><b>${esc(r.farm.name)}</b> 농가 정보를 저장했습니다 (조합원번호 ${esc(r.farm.code)} · 사육 ${num(r.farm.total_heads)}두).
         <div class="text-xs ${b.ok === false ? "text-neg" : "text-muted"} mt-1">${esc(b.message)}</div></div>`);
       window.scrollTo(0, 0);
     } catch (ex) {

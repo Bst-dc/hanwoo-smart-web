@@ -55,6 +55,18 @@ class FarmEditApiTest(unittest.TestCase):
         self.assertEqual(self.client.put("/api/farms/1", json={"name": "나농가"}).status_code, 409)             # 같은 이름의 다른 농가
         self.assertEqual(self.client.put("/api/farms/1", json={"name": "나농가", "confirm_duplicate": True}).status_code, 200)
 
+    def test_code_change_through_api(self):
+        r = self.client.put("/api/farms/1", json={"code": "M7777777", "name": "가농가"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["farm"]["code"], "M7777777")
+        self.assertEqual(self.client.get("/api/farms/1").json()["code"], "M7777777")
+        self.assertEqual(self.client.put("/api/farms/1", json={"name": "가농가"}).status_code, 200)               # code 를 안 보내면 그대로
+        self.assertEqual(self.client.get("/api/farms/1").json()["code"], "M7777777")
+        taken = self.client.get("/api/farms/2").json()["code"]
+        self.assertEqual(self.client.put("/api/farms/1", json={"code": taken, "name": "가농가"}).status_code, 409)   # 다른 농가 번호
+        self.assertEqual(self.client.put("/api/farms/1", json={"code": "  ", "name": "가농가"}).status_code, 422)
+        self.assertEqual(self.client.put("/api/farms/1", json={"code": "x" * 31, "name": "가농가"}).status_code, 422)
+
     def test_farms_duplicate_route_still_works(self):
         self.assertEqual(self.client.get("/api/farms/duplicate", params={"name": "가농가"}).json()["match"]["id"], 1)
 

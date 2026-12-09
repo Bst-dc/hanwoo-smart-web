@@ -134,8 +134,9 @@ def get_farm(conn, farm_id: int) -> dict | None:
 
 
 def update_farm(conn, farm_id: int, d: dict) -> dict:
-    """농가명·주소·사육두수를 고친다. 번호·출하성적·조사표는 농가 ID 로 이어져 있어 이름을 바꿔도 그대로다.
-    같은 이름의 다른 농가가 있으면 confirm_duplicate 가 없는 한 막는다."""
+    """농가명·주소·사육두수(와 d 에 code 가 있으면 조합원번호)를 고친다. 출하성적·조사표는 농가 ID 로 이어져 있어 이름·번호를 바꿔도 그대로다.
+    같은 이름의 다른 농가가 있으면 confirm_duplicate 가 없는 한 막는다. 조합원번호는 다른 농가와 겹치면 언제나 막는다(UNIQUE).
+    code 키가 없거나 None 이면 번호는 건드리지 않는다."""
     name = str(d.get("name", "")).strip()
     address = str(d.get("address", "")).strip()
     if not name:
@@ -148,19 +149,38 @@ def update_farm(conn, farm_id: int, d: dict) -> dict:
         raise FarmError("사육두수는 숫자로 넣어주세요.") from None
     if not 0 <= heads <= 100000:
         raise FarmError("사육두수는 0 이상 100000 이하로 넣어주세요.")
-    if not conn.execute("SELECT 1 FROM farms WHERE id = ?", (farm_id,)).fetchone():
+    cur = conn.execute("SELECT farm_code FROM farms WHERE id = ?", (farm_id,)).fetchone()
+    if not cur:
         raise FarmError("농가를 찾을 수 없습니다.")
+    code = None                                    # None = 번호는 그대로
+    if d.get("code") is not None:
+        code = str(d["code"]).strip()
+        if not code:
+            raise FarmError("조합원번호는 비울 수 없습니다. 바꾸지 않으려면 원래 번호를 그대로 두세요.")
+        if len(code) > 30:
+            raise FarmError("조합원번호는 30자까지 쓸 수 있습니다.")
+        if code == (cur[0] or ""):
+            code = None                            # 같은 번호면 바꾸지 않는다
+        else:
+            other = conn.execute("SELECT id, farm_name FROM farms WHERE farm_code = ? AND id <> ?", (code, farm_id)).fetchone()
+            if other:
+                raise FarmError(f"조합원번호 '{code}'는 이미 다른 농가({other[1]})에 등록되어 있습니다.")
     if not d.get("confirm_duplicate"):
         other = conn.execute("SELECT id, farm_name, farm_code FROM farms WHERE farm_name = ? AND id <> ?", (name, farm_id)).fetchone()
         if other:
             raise FarmError(f"이미 같은 이름의 다른 농가가 있습니다: {other[1]} (조합원번호 {other[2] or '미입력'}).")
     try:
-        conn.execute("UPDATE farms SET farm_name = ?, address = ?, total_heads = ? WHERE id = ?", (name, address, heads, farm_id))
+        if code is None:
+            conn.execute("UPDATE farms SET farm_name = ?, address = ?, total_heads = ? WHERE id = ?", (name, address, heads, farm_id))
+        else:
+            conn.execute("UPDATE farms SET farm_name = ?, address = ?, total_heads = ?, farm_code = ? WHERE id = ?", (name, address, heads, code, farm_id))
         conn.commit()
-    except Exception:
+    except Exception as e:
         conn.rollback()
+        if code is not None and "UNIQUE" in str(e).upper():       # 위 확인과 저장 사이에 다른 곳에서 같은 번호를 쓴 경우
+            raise FarmError(f"조합원번호 '{code}'는 이미 다른 농가에 등록되어 있습니다.") from None
         raise
-    log.info("농가 정보 수정: id %s", farm_id)
+    log.info("농가 정보 수정: id %s%s", farm_id, " (조합원번호 변경)" if code is not None else "")
     return get_farm(conn, farm_id)
 
 
