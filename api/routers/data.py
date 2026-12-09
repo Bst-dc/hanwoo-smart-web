@@ -71,6 +71,7 @@ def farm_create(body: FarmIn, conn=Depends(get_conn)):
 
 
 class FarmEditIn(BaseModel):
+    code: str | None = Field(None, max_length=30)        # None 이면 조합원번호는 그대로 둔다
     name: str = Field(max_length=60)
     address: str = Field("", max_length=200)
     total_heads: int = Field(0, ge=0, le=100000)

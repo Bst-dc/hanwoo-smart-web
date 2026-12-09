@@ -150,6 +150,39 @@ class FarmEditTest(unittest.TestCase):
         r = dm.update_farm(self.conn, 1, {"name": "나농가", "address": "", "total_heads": 5, "confirm_duplicate": True})
         self.assertEqual(r["name"], "나농가")
 
+    # --- 조합원번호 수정 ---
+    def _code(self, fid=1):
+        return self.conn.execute("SELECT farm_code FROM farms WHERE id=?", (fid,)).fetchone()[0]
+
+    def test_code_can_be_changed_and_data_stays_linked(self):
+        r = dm.update_farm(self.conn, 1, {"code": " M9999999 ", "name": "가농가", "address": "", "total_heads": 0})
+        self.assertEqual(r["code"], "M9999999")                                                      # 앞뒤 공백은 지운다
+        self.assertEqual(self._code(), "M9999999")
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM shipment_records WHERE farm_id=1").fetchone()[0], 2)   # 출하성적은 ID 로 이어져 그대로
+
+    def test_code_missing_or_same_leaves_it_alone(self):
+        dm.update_farm(self.conn, 1, {"name": "가농가", "address": "", "total_heads": 0})                          # code 키 없음
+        dm.update_farm(self.conn, 1, {"code": None, "name": "가농가", "address": "", "total_heads": 0})            # None
+        dm.update_farm(self.conn, 1, {"code": "M0000001", "name": "가농가", "address": "", "total_heads": 0})     # 자기 번호 그대로
+        self.assertEqual(self._code(), "M0000001")
+
+    def test_code_validation(self):
+        with self.assertRaises(dm.FarmError) as cx:
+            dm.update_farm(self.conn, 1, {"code": "   ", "name": "가농가", "address": "", "total_heads": 0})
+        self.assertIn("비울 수 없", str(cx.exception))
+        with self.assertRaises(dm.FarmError) as cx:
+            dm.update_farm(self.conn, 1, {"code": "x" * 31, "name": "가농가", "address": "", "total_heads": 0})
+        self.assertIn("30자", str(cx.exception))
+        self.assertEqual(self._code(), "M0000001")                                                              # 막힌 경우 아무것도 바뀌지 않는다
+
+    def test_code_used_by_another_farm_is_refused_even_with_confirm(self):
+        other = self._code(2)
+        with self.assertRaises(dm.FarmError) as cx:
+            dm.update_farm(self.conn, 1, {"code": other, "name": "새이름", "address": "", "total_heads": 0, "confirm_duplicate": True})
+        self.assertIn("이미 다른 농가", str(cx.exception))
+        self.assertEqual(self._code(), "M0000001")
+        self.assertEqual(self.conn.execute("SELECT farm_name FROM farms WHERE id=1").fetchone()[0], "가농가")     # 이름도 같이 저장되지 않는다
+
 
 if __name__ == "__main__":
     unittest.main()

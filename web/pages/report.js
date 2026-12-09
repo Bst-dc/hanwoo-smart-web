@@ -1,6 +1,6 @@
 // 3단계 · AI 리포트 — 만들기(서버 백그라운드 작업, 진행 상황을 몇 초마다 받아 옴)·저장된 리포트 보기·내려받기.
 // 휴대폰 화면이 꺼지거나 다른 메뉴로 가도 서버에서 끝까지 만들어 저장한다. 다시 들어오면 진행 중인 작업에 다시 붙는다.
-import { api, card, esc, flash, num } from "../api.js?v=f52bed7c29";
+import { api, card, esc, flash, num } from "../api.js?v=b9ad5a328f";
 
 const POLL_MS = 2500;
 const btn = "rounded-xl px-4 py-3 min-h-[48px] text-sm font-semibold disabled:opacity-50";
