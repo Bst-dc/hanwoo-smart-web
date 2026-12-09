@@ -1,6 +1,6 @@
 // 출하성적 입력 — 축평원 이력번호 조회 → 검토·선별 → 저장, 엑셀 미리보기 → 저장.
 // 조회·미리보기는 DB 에 쓰지 않는다. '저장' 버튼만 운영 DB 에 쓴다 (저장 규칙은 서버가 기존 앱과 같게 지킨다).
-import { api, esc, flash, num, table } from "../api.js?v=b9ad5a328f";
+import { api, esc, flash, num, table } from "../api.js?v=82fd3f9e56";
 
 const STATUS = {
   new: ["신규", "bg-brand-tint text-pos"],
@@ -38,6 +38,24 @@ function savedFlash(farmName, saved, backup) {
 }
 
 // ---------------------------------------------------------------- 축평원 조회
+// 연결 실패로 못 받은 개체 (축평원 서버가 몇 분씩 끊길 때 생긴다 → 잠시 뒤 이것만 다시 묻는다)
+const retryable = (L) => L.failed.filter((f) => f.retry);
+
+// '다시 조회' 결과를 기존 목록에 합친다. 새로 받은 개체는 뒤에 붙여, 이미 끈 체크(st.off 의 순번)가 흐트러지지 않게 한다.
+function mergeLookup(L, res, asked) {
+  const have = new Set(L.records.map((r) => r.animal_no));
+  const fresh = res.records.filter((r) => !have.has(r.animal_no));
+  const own = { ...L.ownership, moved_from: L.ownership.moved_from.map((m) => ({ ...m })) };
+  for (const r of fresh) own[r.status] += 1;
+  for (const m of res.ownership.moved_from) {
+    const hit = own.moved_from.find((x) => x.farm === m.farm);
+    if (hit) hit.count += m.count; else own.moved_from.push({ ...m });
+  }
+  const askedSet = new Set(asked);
+  return { ...L, records: [...L.records, ...fresh], ownership: own,
+           failed: [...L.failed.filter((f) => !askedSet.has(f.animal_no)), ...res.failed] };
+}
+
 function apiTab(farm) {
   const L = st.lookup;
   let result = "";
@@ -49,6 +67,10 @@ function apiTab(farm) {
         <div class="font-semibold">조회 결과 검토 <span class="text-sm font-normal text-muted">가져옴 ${num(L.records.length)}두${L.failed.length ? ` · 실패 ${num(L.failed.length)}두` : ""}${L.duplicates ? ` · 겹친 번호 ${num(L.duplicates)}개 뺌` : ""}</span></div>
         ${L.failed.length ? `<details class="mt-2 text-sm"><summary class="cursor-pointer text-neg">가져오지 못한 ${num(L.failed.length)}두 보기</summary>
           <ul class="mt-1 space-y-1">${L.failed.map((f) => `<li class="kpi-value text-xs">${esc(f.animal_no)} — <span class="text-muted">${esc(f.reason)}</span></li>`).join("")}</ul></details>` : ""}
+        ${retryable(L).length ? `<div class="mt-2 rounded-xl border border-line bg-panel p-3">
+          <p class="text-sm">축평원 서버가 잠시 응답하지 않아 <b>${num(retryable(L).length)}두</b>를 받지 못했습니다. 보통 몇 분 안에 다시 붙습니다.</p>
+          <button id="api-retry" class="${btn} w-full mt-2 border border-line bg-white" ${st.busy ? "disabled" : ""}>${st.busy ? "다시 묻는 중…" : `연결 실패한 ${num(retryable(L).length)}두만 다시 조회`}</button>
+          ${note("받아 둔 성적과 체크는 그대로 두고, 새로 받은 개체만 목록 아래에 붙입니다.")}</div>` : ""}
         ${L.records.length ? `${ownershipLine(L.ownership)}
         ${note("저장하지 않을 개체는 체크를 끄세요.")}
         <ul class="divide-y divide-line mt-1">${L.records.map((r, i) => `
@@ -89,6 +111,21 @@ function bindApi(box, farm, redraw, onSaved) {
     } finally { st.busy = false; redraw(); }
   });
   if (!st.lookup) return;
+  box.querySelector("#api-retry")?.addEventListener("click", async () => {
+    const asked = retryable(st.lookup).map((f) => f.animal_no);
+    st.busy = true; flash(""); redraw();
+    try {
+      const res = await api(`/api/farms/${farm.id}/shipments/lookup`, { method: "POST", body: JSON.stringify({ text: asked.join("\n") }) });
+      if (st.farmId !== farm.id || !st.lookup) return;   // 기다리는 사이 농가가 바뀌었거나 목록을 비웠으면 버린다
+      const before = st.lookup.records.length;
+      st.lookup = mergeLookup(st.lookup, res, asked);
+      const got = st.lookup.records.length - before;
+      const left = retryable(st.lookup).length;
+      flash(`<div class="rounded-xl border border-line bg-white p-3 mb-3 text-sm">다시 조회: ${num(asked.length)}두 중 ${num(got)}두를 받았습니다.${left ? ` 아직 ${num(left)}두는 연결이 안 됩니다. 몇 분 뒤 다시 눌러 주세요.` : ""}</div>`);
+    } catch (e) {
+      flash(`<div class="rounded-xl border border-neg/40 bg-white p-3 mb-3 text-sm text-neg">${esc(e.message)}</div>`);
+    } finally { st.busy = false; redraw(); }
+  });
   const bindConfirm = () => box.querySelector("#api-confirm")?.addEventListener("change", (e) => { st.confirm = e.target.checked; });
   // 체크를 켜고 끌 때는 전체를 다시 그리지 않고 '저장' 단추와 옮김 확인란만 고친다.
   // (최대 200두 목록을 매번 다시 그리면 스크롤이 위로 튀고 눌러 둔 칸의 초점을 잃어, 현장에서 이어서 누르기 어렵다)

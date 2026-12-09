@@ -339,6 +339,14 @@ class InputApiTest(unittest.TestCase):
         self.assertEqual(d["ownership"]["moved_from"], [{"farm": "나농가", "count": 1}])
         self.assertEqual(self.count(), 1)
 
+    def test_lookup_marks_connection_failures_for_retry(self):
+        failed = [{"animal_no": "002000000006", "reason": f"{ekape.CONN_FAIL} (시간 초과) · 2회 다시 조회해도 실패"},
+                  {"animal_no": "002000000007", "reason": "축평원에 성적 기록이 없습니다"}]
+        with mock.patch.object(ekape, "api_key", return_value="KEY"), \
+                mock.patch.object(ekape, "fetch_many", return_value=([], failed)):
+            d = self.client.post("/api/farms/1/shipments/lookup", json={"text": "002000000006\n002000000007"}).json()
+        self.assertEqual([(f["animal_no"], f["retry"]) for f in d["failed"]], [("002000000006", True), ("002000000007", False)])
+
     def test_save_api_needs_confirm_to_move(self):
         body = {"records": [{"animal_no": "002000000002", "gender": "암", "carcass_weight": 360}]}
         self.assertEqual(self.client.post("/api/farms/1/shipments/save-api", json=body).status_code, 409)

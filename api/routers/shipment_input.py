@@ -52,6 +52,8 @@ def lookup(farm_id: int, body: LookupIn, conn=Depends(get_conn)):
         raise HTTPException(status_code=422, detail=f"한 번에 {ekape.MAX_LOOKUP}두까지 조회할 수 있습니다. 나눠서 조회해주세요. (입력 {len(nos)}두)")
     found, failed = ekape.fetch_many(nos, key)
     own = shipment_input.ownership(conn, farm_id, [r["animal_no"] for r in found])
+    # retry: 연결 실패라 잠시 뒤 다시 물어볼 만한 개체 (화면의 '다시 조회' 단추가 이것만 다시 보낸다)
+    failed = [{**f, "retry": ekape.is_connection_failure(f["reason"])} for f in failed]
     return {"records": [{**r, "status": own["status"][r["animal_no"]]} for r in found], "failed": failed,
             "duplicates": dup, "ownership": {k: v for k, v in own.items() if k != "status"}}
 
