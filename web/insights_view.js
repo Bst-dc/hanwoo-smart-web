@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=a5f741a14f";
+import { esc } from "./api.js?v=f78927b79e";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
