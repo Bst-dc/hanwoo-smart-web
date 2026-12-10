@@ -1,8 +1,8 @@
 // 2단계 · 현장방문조사 — 방문 목록, 조사표 새로 쓰기·고치기.
 // 양식(항목·선택지·기본값)은 서버(/api/surveys/form)가 기존 앱과 같게 준다. 여기서는 그리고 값을 모으기만 한다.
 // 선택 항목은 '선택 안 함(null)'으로 둘 수 있고, 그대로 저장하면 서버가 원래 값을 지킨다.
-import { api, card, esc, flash, num, toast } from "../api.js?v=e250b77b09";
-import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=e250b77b09";
+import { api, card, esc, flash, num, toast } from "../api.js?v=a5f741a14f";
+import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=a5f741a14f";
 
 const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false };
 let FORM = null;                                    // 양식은 한 번만 받는다

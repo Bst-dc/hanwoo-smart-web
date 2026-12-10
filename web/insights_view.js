@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=e250b77b09";
+import { esc } from "./api.js?v=a5f741a14f";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -56,14 +56,13 @@ export function gradesHtml(g, gName, natLabel) {
       <tr><th scope="row">계</th>${yTotals}<td><b>${g.n - g.other}</b></td></tr></tbody></table>`;
   const c = g.yield.find((y) => y.grade === "C");
   const read = `1+ 이상은 <b>${f1(g.q1plus)}%</b>${g.nat_q1plus === null || g.nat_q1plus === undefined ? "" : `로 전국(${f1(g.nat_q1plus)}%)보다 ${g.q1plus >= g.nat_q1plus ? "높습니다" : "낮습니다"}`}. `
-    + `육량 C는 <b>${f1(c.rate)}%</b>${c.national === null || c.national === undefined ? "" : `(전국 ${f1(c.national)}%)`}입니다.`
-    + (c.national !== null && c.national !== undefined && c.rate > c.national && g.q1plus >= (g.nat_q1plus ?? 0) ? " 육질은 좋은데 육량 C가 많으면 비육 후기 등지방 관리를 봐야 합니다." : "");
+    + `육량 C는 <b>${f1(c.rate)}%</b>${c.national === null || c.national === undefined ? "" : `(전국 ${f1(c.national)}%)`}입니다.`;
   return `<div class="ins">
     <div class="cols"><div><h4>육질등급 비율 <small>(${esc(gName)} ${g.n}두 · ${esc(natLabel)})</small></h4>
       <div class="legend"><span><i class="sw" style="background:${FARM}"></i>농가</span><span><i class="sw" style="background:#d1d5db"></i>전국</span></div>
       <table class="hbar">${rows}</table></div>
     <div><h4>육질 × 육량 교차표 <small>(두수, 진할수록 많음)</small></h4>${cross}</div></div>
-    <p class="note">${read}${g.other ? ` 등외·등급 없음 ${g.other}두는 비율에는 넣고 교차표에서는 뺐습니다.` : ""}</p>
+    <p class="note">${read}${g.other ? ` 등외 ${g.other}두는 교차표에서 뺐습니다.` : ""}</p>
     ${byYear(g.by_year)}</div>`;
 }
 
@@ -74,7 +73,7 @@ function byYear(list) {
   const rows = list.map((y) => `<tr><th scope="row">${y.year}년 <small style="color:#6b7280;font-weight:400">${y.n}두</small></th>
       ${y.quality.map((q) => `<td>${y.n ? `<b>${pc(q.rate)}</b>` : "-"}<br><small style="color:#6b7280">${pc(q.national)}</small></td>`).join("")}
       <td>${y.n ? `<b>${pc(y.q1plus)}</b>` : "-"}<br><small style="color:#6b7280">${pc(y.nat_q1plus)}</small></td></tr>`).join("");
-  return `<h4 style="margin-top:14px">연도별 육질등급 비율 <small>(굵은 글자 농가 · 아래 작은 글자 그 해 전국)</small></h4>
+  return `<h4 style="margin-top:14px">연도별 육질등급 비율 <small>(윗줄 농가, 아랫줄 그 해 전국)</small></h4>
     <table><thead><tr><th scope="col">연도</th>${list[0].quality.map((q) => `<th scope="col">${esc(q.grade)}</th>`).join("")}<th scope="col">1+ 이상</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
@@ -118,10 +117,10 @@ export function spreadHtml(sp) {
       return `<tr><td>${esc(b.animal_no)}</td><td>${b.year ?? "-"}</td><td>${B("bms", b.bms ?? "-")}</td><td>${B("carcass_weight", f1(b.carcass_weight))}</td><td>${esc(b.grade)}</td><td>${f1(b.backfat)}</td><td>${f1(b.month_age)}</td></tr>`; }).join("")}</tbody></table>`;
   const shownNote = (list, n) => (list.length < n ? ` · 낮은 ${list.length}두만 표시` : "");
   const bmsBottom = sp.bms_bottom && sp.bms_bottom.length
-    ? `<h4 style="margin-top:12px">근내지방도 하위 20% (${sp.bms_bottom_n}두) <small>— 이 소들을 빼면 농가 평균이 <b class="good">${sgn(sp.bms_lift)}</b> 오릅니다${shownNote(sp.bms_bottom, sp.bms_bottom_n)} · BMS가 같으면 도체중이 가벼운 소부터</small></h4>${bottomTable(sp.bms_bottom, "bms")}` : "";
-  const wBottom = `<h4 style="margin-top:12px">도체중 하위 20% (${sp.bottom_n}두) <small>— 이 소들을 빼면 농가 평균이 <b class="good">${sgn(sp.lift)} kg</b> 오릅니다${shownNote(sp.bottom, sp.bottom_n)}</small></h4>${bottomTable(sp.bottom, "carcass_weight")}`;
+    ? `<h4 style="margin-top:12px">근내지방도 하위 20% (${sp.bms_bottom_n}두) <small>이 소들을 빼면 농가 평균 ${sgn(sp.bms_lift)}${shownNote(sp.bms_bottom, sp.bms_bottom_n)}</small></h4>${bottomTable(sp.bms_bottom, "bms")}` : "";
+  const wBottom = `<h4 style="margin-top:12px">도체중 하위 20% (${sp.bottom_n}두) <small>이 소들을 빼면 농가 평균 ${sgn(sp.lift)} kg${shownNote(sp.bottom, sp.bottom_n)}</small></h4>${bottomTable(sp.bottom, "carcass_weight")}`;
   return `<div class="ins">
-    <div class="legend"><span>점 하나가 한 마리:</span>${[...new Set(sp.weight.years || [])].sort().map((y) => `<span><i class="sw" style="background:${yearColor(sp.weight.years)(y)};border-radius:50%"></i>${y}년</span>`).join("")}
+    <div class="legend"><span>개체(연도별)</span>${[...new Set(sp.weight.years || [])].sort().map((y) => `<span><i class="sw" style="background:${yearColor(sp.weight.years)(y)};border-radius:50%"></i>${y}년</span>`).join("")}
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#111827" stroke-width="2"/></svg>농가 평균</span>
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/></svg>전국 평균</span></div>
     ${sp.bms ? `<h4>근내지방도 <small>(BMS · ${sp.bms.values.length}두)</small></h4>${strip(sp.bms, "근내지방도", true)}` : ""}
@@ -130,7 +129,7 @@ export function spreadHtml(sp) {
       <tbody>${line("BMS", sp.bms)}${line("도체중 (kg)", sp.weight)}</tbody></table>
     ${bmsBottom}
     ${wBottom}
-    <p class="note">점이 좁게 모일수록 고르게 키운 것입니다. 하위 개체의 출하월령·등급이 한쪽에 몰려 있으면 원인을 좁히기 쉽습니다.</p></div>`;
+    </div>`;
 }
 
 // ── 6. 방문용 한 장 요약 ────────────────────────────────────────
@@ -144,7 +143,7 @@ export function summaryHtml(s, { editable = false } = {}) {
   const list = (items) => `<ul${ed}>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
   return `<div class="ins">
     <div class="kpis">${s.kpis.map(kpi).join("")}</div>
-    <div class="two"><div><h4>잘하고 있는 점</h4>${s.good.length ? list(s.good) : '<p class="note">전국 평균보다 나은 항목이 없습니다.</p>'}</div>
-      <div><h4>함께 볼 점</h4>${list(s.watch)}</div></div>
-    <p class="note">문장은 자료에서 규칙으로 뽑았습니다(AI 아님).${editable ? " 인쇄 전에 문장을 눌러 고칠 수 있습니다." : ""} ▲는 좋은 쪽, ▼는 나쁜 쪽입니다(출하월령은 짧을수록 좋음).</p></div>`;
+    <div class="two"><div><h4>잘된 점</h4>${s.good.length ? list(s.good) : '<p class="note">전국 평균보다 나은 항목이 없습니다.</p>'}</div>
+      <div><h4>보완할 점</h4>${list(s.watch)}</div></div>
+    <p class="note">▲ 전국보다 좋음, ▼ 전국보다 나쁨 (출하월령은 짧을수록 좋음)</p></div>`;
 }
