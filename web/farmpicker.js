@@ -1,7 +1,7 @@
 // 농가 선택 — 검색 + 조합원/비조합원 구분으로 고른다 (기본 <select> 는 검색이 안 돼서 직접 만든다).
 //   모든 폭에서 위쪽 단추(PC 는 '농가 요약 띠')를 눌러 여는 떠 있는 상자다 (11-18 — 예전에는 PC 왼쪽에 목록을 늘 펼쳐 뒀다).
 //   initFarmPicker({ onSelect }) 한 번, 농가 목록·선택이 바뀌면 renderFarmPicker() 를 부른다.
-import { esc, num, state, store } from "./api.js?v=98504d88b1";
+import { esc, num, state, store } from "./api.js?v=daa76ae5b7";
 
 const SCOPES = ["전체", "조합원", "비조합원"];
 const ui = { open: false, scope: SCOPES.includes(store.get("farmScope")) ? store.get("farmScope") : "전체", q: "" };   // 고른 구분은 다음에 열어도 그대로
