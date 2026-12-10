@@ -1,9 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=1285c2ecc3";
-import { keep, lineChart } from "../charts.js?v=1285c2ecc3";
-import { renderInput } from "./shipment_input.js?v=1285c2ecc3";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=1285c2ecc3";
+import { api, card, esc, num, table } from "../api.js?v=fe5553a854";
+import { keep, lineChart } from "../charts.js?v=fe5553a854";
+import { renderInput } from "./shipment_input.js?v=fe5553a854";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=fe5553a854";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "../insights_view.js?v=fe5553a854";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
@@ -135,7 +136,14 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
   if (!d.has_data) {
     body = card(`<p class="text-sm text-muted">${filters.year ? `${esc(filters.year)}년에 등록된 ${esc(gName)} 출하 성적이 없습니다. 다른 연도나 성별을 골라보세요.` : "등록된 출하 성적이 없습니다. 위 '출하성적 입력'에서 이력번호 조회나 엑셀로 성적을 먼저 입력해주세요."}</p>`);
   } else {
+    if (!document.getElementById("ins-css")) document.head.insertAdjacentHTML("beforeend", `<style id="ins-css">${INSIGHTS_CSS}</style>`);
+    const ins = d.insights;
+    const scope = ins ? `${esc(GENDER_NAME[ins.gender] || ins.gender)} · ${ins.year ? `${ins.year}년` : "전체 누적"} ${num(ins.n)}두 · 전국 ${ins.national_year}년` : "";
+    const grades = gradesHtml(ins?.grades, GENDER_NAME[ins?.gender] || "", ins?.national_year);
+    const spread = spreadHtml(ins?.spread);
     body = `
+      ${ins?.summary ? `<h3 class="text-base font-bold mt-5 mb-1">한눈에 보기 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균)</span></h3>
+      ${card(summaryHtml(ins.summary))}` : ""}
       <h3 class="text-base font-bold mt-5 mb-1">전국 1:1 비교 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균)</span></h3>
       ${d.gender_forced ? `<p class="text-xs text-muted mb-2">※ 성별 '전체'여도 전국 비교는 성별이 섞이지 않게 ${esc(gName)} 출하분만으로 계산합니다. 아래 개체별 성적표에는 전체 개체가 나옵니다.</p>` : ""}
       <div class="grid gap-3 xl:grid-cols-[3fr_2fr] items-start">
@@ -172,6 +180,8 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
         <summary class="cursor-pointer font-semibold text-sm">최근 ${d.trend.years.length}년 전국 1:1 종합 비교표</summary>
         <div class="mt-3">${trendTable(d.trend)}</div>
       </details>
+      ${grades ? `<h3 class="text-base font-bold mt-6 mb-1">등급 분포 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(grades)}` : ""}
+      ${spread ? `<h3 class="text-base font-bold mt-6 mb-1">개체 편차 — 얼마나 고르게 키웠나 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(spread)}` : ""}
       ${lossSection(d.loss)}`;
   }
 

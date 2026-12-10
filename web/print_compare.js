@@ -1,6 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=1285c2ecc3";
+import { esc, num } from "./api.js?v=fe5553a854";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "./insights_view.js?v=fe5553a854";
 
 const CSS = `
 @page { size: A4; margin: 14mm; }
@@ -134,22 +135,34 @@ function chartsBlock(t) {
   return { html, script };
 }
 
+const GN = { 거세: "거세우", 암: "암소" };
+
 /** d: /api/farms/{id}/shipments 응답, ctx: { gName, yearCaption } */
 export function compareSheetHtml(d, { gName, yearCaption }) {
   const f = d.farm;
   // 추정 수익성은 인쇄본에서 뺐다(2026-12-10 사용자 요청). 화면에는 그대로 있다.
   const ch = chartsBlock(d.trend);
   const today = new Date().toLocaleDateString("ko-KR");
+  // 추가 분석(2026-12): 한 장 요약은 1쪽 맨 위, 등급 분포·개체 편차는 차트 다음 쪽.
+  const ins = d.insights;
+  const scope = ins ? `${esc(GN[ins.gender] || ins.gender)} · ${ins.year ? `${ins.year}년` : "전체 누적"} ${num(ins.n)}두 · 전국 ${ins.national_year}년` : "";
+  const summary = ins?.summary ? `<h2>한눈에 보기 <span class="note">(${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균)</span></h2>${summaryHtml(ins.summary, { editable: true })}` : "";
+  const grades = gradesHtml(ins?.grades, GN[ins?.gender] || "", ins?.national_year);
+  const spread = spreadHtml(ins?.spread);
+  const extra = grades || spread ? `<div class="page2">${grades ? `<h2>등급 분포 <span class="note">(${scope})</span></h2>${grades}` : ""}
+${spread ? `<h2>개체 편차 — 얼마나 고르게 키웠나 <span class="note">(${scope})</span></h2>${spread}` : ""}</div>` : "";
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(f.name)} 전국 1:1 비교표</title><style>${CSS}</style></head><body>
+<title>${esc(f.name)} 전국 1:1 비교표</title><style>${CSS}${INSIGHTS_CSS}</style></head><body>
 <div class="bar"><button onclick="window.print()">인쇄 (A4)</button><label>글자 크기 <select onchange="document.documentElement.style.setProperty('--fs', this.value)"><option value="12px">작게</option><option value="14px" selected>보통</option><option value="16px">크게</option><option value="18px">아주 크게</option></select></label><span>인쇄 창에서 'PDF로 저장'을 고르면 파일로도 받을 수 있습니다.</span></div>
 <div class="sheet">
 <h1>출하성적 전국 1:1 비교표</h1>
 <div class="meta"><b>${esc(f.name)}</b> (조합원번호 ${esc(f.code || "미등록")}, ${esc(f.region || "지역 미입력")}) · 출력일 ${esc(today)}</div>
 <div class="meta">${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균 · 총 ${num(d.total_count)}두</div>
+${summary}
 <h2>전국 1:1 비교 <span class="note">(${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균)</span></h2>${compareTable(d.comparison)}
 <h2>최근 ${d.trend.years.length}년 전국 1:1 종합 비교표 (${d.trend.years[0]}~${d.trend.years.at(-1)}년) <span class="note">(${esc(gName)} 기준 · 연도별 각각 계산 · 전국 평균도 해당 연도)</span></h2>${trendTable(d.trend)}
 ${ch.html ? `<div class="page2"><h2>성적 변화 추이 (농가 vs 전국) <span class="note">(${esc(gName)} 기준)</span></h2>${ch.html}</div>` : ""}
+${extra}
 <p class="note">대구축협 한우 스마트 컨설팅 · 전국 평균은 축평원/KOSIS 자료 기준</p>
 </div>${ch.script}</body></html>`;
 }

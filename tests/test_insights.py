@@ -1,0 +1,116 @@
+"""출하성적 추가 분석(등급 분포·개체 편차·한 장 요약) 검사 — 손으로 계산한 기대값과 비교한다.
+
+실행: CONSULTING_LOCAL_ONLY=1 python -m unittest tests.test_insights
+"""
+import os
+import sqlite3
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("CONSULTING_LOCAL_ONLY", "1")
+os.environ.pop("KOSIS_API_KEY", None)
+
+import db_schema  # noqa: E402
+from api import national_stats  # noqa: E402
+from api.services import insights, shipments  # noqa: E402
+
+# (번호, 도체중, BMS, 육질, 육량) — 2025 암소 6두. 'D'(등외)는 육량·BMS 가 비어 있다(운영 자료와 같음).
+COWS = [("a1", 300, 3, "3", "C"), ("a2", 350, 5, "1", "B"), ("a3", 400, 6, "1+", "B"),
+        ("a4", 410, 7, "1++", "A"), ("a5", 420, None, "D", None), ("a6", 430, 8, "1++", "A")]
+
+
+def _conn(cows=COWS):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(db_schema.SQLITE_DDL)
+    conn.execute("INSERT INTO farms (id, farm_name) VALUES (1, '가농가')")
+    conn.executemany("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year,
+        carcass_weight, bms, grade_quality, grade_yield, backfat, month_age) VALUES (1, ?, '암', '2025-05-01', 2025, ?, ?, ?, ?, 12, 60)""", cows)
+    return conn
+
+
+class GradesTest(unittest.TestCase):
+    def test_counts_rates_and_cross_table(self):
+        rows = insights._rows(_conn(), 1, "암", 2025)
+        g = insights.grades(rows, {"1++": 15.4, "1+": 21.5, "1": 27.4, "2": 23.7, "3": 12.0, "1+이상": 36.9}, {"A": 29.1, "B": 51.3, "C": 19.2})
+        self.assertEqual((g["n"], g["other"]), (6, 1))                    # 등외(D) 1두는 따로
+        self.assertEqual([(q["grade"], q["count"], q["rate"]) for q in g["quality"]],
+                         [("1++", 2, 33.3), ("1+", 1, 16.7), ("1", 1, 16.7), ("2", 0, 0.0), ("3", 1, 16.7)])
+        self.assertEqual([(y["grade"], y["count"]) for y in g["yield"]], [("A", 2), ("B", 2), ("C", 1)])
+        self.assertEqual(g["cross"], [[2, 0, 0], [0, 1, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1]])   # 1++·1+·1·2·3 × A·B·C
+        self.assertEqual((g["q1plus"], g["nat_q1plus"]), (50.0, 36.9))
+        self.assertEqual(g["quality"][0]["national"], 15.4)
+
+    def test_missing_national_year_gives_none(self):
+        g = insights.grades(insights._rows(_conn(), 1, "암", None), None, None)
+        self.assertIsNone(g["quality"][0]["national"])
+
+
+class SpreadTest(unittest.TestCase):
+    def test_bottom_20_percent_and_lift(self):
+        sp = insights.spread(insights._rows(_conn(), 1, "암", 2025), 377.3, 4.7)
+        self.assertTrue(sp["has_data"])
+        w = sp["weight"]
+        # 평균 2310/6 = 385.0, 표준편차 sqrt(12550/6) = 45.7
+        self.assertEqual((w["avg"], w["sd"], w["min"], w["max"], w["national"]), (385.0, 45.7, 300.0, 430.0, 377.3))
+        self.assertEqual(sp["bms"]["avg"], 5.8)                          # BMS 빈 1두를 빼고 5두
+        # 하위 20% = round(1.2) = 1두(300 kg). 빼면 2010/5 = 402.0 → +17.0
+        self.assertEqual((sp["bottom_n"], sp["lift"]), (1, 17.0))
+        self.assertEqual([b["animal_no"] for b in sp["bottom"]], ["a1"])
+        self.assertEqual(sp["bottom"][0]["grade"], "3C")
+
+    def test_too_few_heads(self):
+        sp = insights.spread(insights._rows(_conn(COWS[:4]), 1, "암", 2025), 377.3, 4.7)
+        self.assertEqual((sp["has_data"], sp["n"], sp["min_n"]), (False, 4, 5))
+
+
+class SummaryTest(unittest.TestCase):
+    VALUES = {"carcass_weight": 385.0, "bms": 5.8, "ribeye": 90.0, "backfat": 12.0, "q1plus": 50.0, "c_grade": 16.7, "month_age": 60.0}
+    NAT = {"carcass_weight": 377.3, "bms": 4.7, "ribeye": 88.8, "backfat": 12.9, "q1plus": 36.9, "c_grade": 19.2, "month_age": 53.2}
+
+    def test_sentences_ordered_by_relative_gap(self):
+        s = insights.summary(self.VALUES, self.NAT, {"has_data": True, "lift": 17.0, "bottom_n": 1}, {"bms": [5.1, 5.6, 5.8]})
+        # 비율 격차: q1plus 35.5% > bms 23.4% > c_grade 13.0% > ...
+        self.assertEqual(s["good"][:3], ["1+ 이상 출현율이 전국보다 13.1%p 높습니다.",
+                                         "근내지방도가 전국보다 1.1 높습니다.",
+                                         "육량 C등급 비율이 전국보다 2.5%p 낮습니다."])
+        self.assertIn("근내지방도가 3년 연속 올랐습니다 (5.1 → 5.8).", s["good"])
+        self.assertEqual(s["watch"], ["출하월령이 전국보다 6.8 개월 늦습니다.", "도체중 하위 1두가 농가 평균을 17.0 kg 끌어내립니다."])
+        k = {x["key"]: x for x in s["kpis"]}
+        self.assertEqual([x["key"] for x in s["kpis"]], ["bms", "carcass_weight", "q1plus", "month_age"])
+        self.assertEqual((k["month_age"]["diff"], k["month_age"]["good"]), (6.8, False))
+        self.assertEqual((k["carcass_weight"]["diff"], k["carcass_weight"]["good"]), (7.7, True))
+
+    def test_all_good_gives_keep_message(self):
+        s = insights.summary({"bms": 6.0}, {"bms": 5.0}, {"has_data": False}, None)
+        self.assertEqual(s["watch"], ["모든 항목이 전국 평균 이상입니다. 지금 관리를 유지하세요."])
+
+    def test_weight_sentence_word(self):
+        self.assertEqual(insights._sentence("carcass_weight", -3.0), "도체중이 전국보다 3.0 kg 가볍습니다.")
+        self.assertEqual(insights._sentence("month_age", -4.0), "출하월령이 전국보다 4.0 개월 빠릅니다.")
+
+
+class AttachedToShipmentsTest(unittest.TestCase):
+    def test_build_includes_insights(self):
+        national_stats._cache.update(at=0.0, stats=None, source=None)
+        d = shipments.build(_conn(), 1, None, "암")
+        ins = d["insights"]
+        self.assertEqual((ins["gender"], ins["n"], ins["national_year"]), ("암", 6, 2025))
+        self.assertEqual(ins["grades"]["nat_q1plus"], 36.9)
+        self.assertTrue(ins["spread"]["has_data"])
+        self.assertEqual(len(ins["summary"]["kpis"]), 4)
+
+    def test_all_years_uses_the_comparison_year_only(self):
+        # 전체 누적을 골라도 전국 비교처럼 가장 최근 해(2025)만 — 2024 소는 등급 분포·편차에 섞이지 않는다
+        conn = _conn()
+        conn.execute("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year, carcass_weight, bms,
+            grade_quality, grade_yield) VALUES (1, 'old', '암', '2024-05-01', 2024, 250, 2, '2', 'C')""")
+        ins = shipments.build(conn, 1, None, "암")["insights"]
+        self.assertEqual((ins["year"], ins["n"], ins["grades"]["quality"][3]["count"]), (2025, 6, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
