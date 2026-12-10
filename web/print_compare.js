@@ -1,6 +1,6 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=98504d88b1";
+import { esc, num } from "./api.js?v=66ce0dff08";
 
 const CSS = `
 @page { size: A4; margin: 14mm; }
@@ -30,20 +30,39 @@ td.l { text-align: left; white-space: nowrap; }
 .note { color: #6b7280; font-size: calc(var(--fs, 14px) - 2px); }
 .bar select { font-size: 14px; padding: 6px; }
 tr { break-inside: avoid; }
+/* PDF 품질 (2026-12): 숫자 자릿수 정렬, 제목만 쪽 끝에 홀로 남지 않게, 연도 묶음(농가+전국)이 쪽 사이에서 갈라지지 않게 */
+table { font-variant-numeric: tabular-nums; }
+thead { display: table-header-group; }          /* 표가 다음 쪽으로 넘어가면 머리글 줄을 다시 찍는다 */
+h2, h3 { break-after: avoid; page-break-after: avoid; }
+th.rh { background: none !important; color: inherit; font-weight: 600; text-align: left; white-space: nowrap; }
+.trend tbody { break-inside: avoid; }
+.trend tbody + tbody tr:first-child > * { border-top: 2px solid #6b7280; }
+th { word-break: keep-all; }                     /* 한글 머리글은 낱말 중간('출하두|수')이 아니라 띄어쓰기에서만 줄을 바꾼다 */
+.trend { table-layout: fixed; font-size: calc(var(--fs, 14px) - 1px); }   /* 10칸이 A4 폭(190mm) 안에 들어가게 */
+.trend th, .trend td { padding-left: 2px; padding-right: 2px; }
+.trend th { line-height: 1.25; }
+.trend col.y { width: 9%; } .trend col.g { width: 6.5%; } .trend col.h { width: 8.5%; }
+.trend tr.farm td { font-weight: 700; }
+.trend tr.nat td { background: #f3f4f6; color: #4b5563; }
 @media print { th, td { padding: 2px 4px; } h2 { margin: 10px 0 4px; } .meta { margin-bottom: 2px; } .charts.two { grid-template-columns: repeat(2, 1fr); } .chart div { height: 250px !important; } .chart.main div { height: 230px !important; } .chart.main { padding: 6px; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .bar { display: none; } .sheet { padding: 0; max-width: none; } }
 `;
 
 function compareTable(rows) {
-  return `<table><thead><tr><th>평가항목</th><th>농가</th><th>전국 평균</th><th>격차</th><th>진단</th></tr></thead><tbody>${rows.map((r) =>
-    `<tr><td class="l">${esc(r.item)}</td><td>${esc(r.farm)}</td><td>${esc(r.national)}</td><td class="${String(r.diff).startsWith("-") ? "neg" : ""}">${esc(r.diff)}</td><td>${esc(r.diagnosis)}</td></tr>`).join("")}</tbody></table>`;
+  // 첫 칸은 줄 머리글(th scope=row) — 화면 읽기 프로그램이 값마다 어느 평가항목인지 알려 준다
+  return `<table><thead><tr><th scope="col">평가항목</th><th scope="col">농가</th><th scope="col">전국 평균</th><th scope="col">격차</th><th scope="col">진단</th></tr></thead><tbody>${rows.map((r) =>
+    `<tr><th scope="row" class="rh">${esc(r.item)}</th><td>${esc(r.farm)}</td><td>${esc(r.national)}</td><td class="${String(r.diff).startsWith("-") ? "neg" : ""}">${esc(r.diff)}</td><td>${esc(r.diagnosis)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 function trendTable(t) {
   // 출하두수는 농가 줄에만 (전국 평균에는 두수가 없다)
+  // 연도마다 tbody 하나(농가·전국 두 줄): 연도 칸을 두 줄에 걸쳐 한 번만 적고, 쪽이 바뀌어도 두 줄이 갈라지지 않게 한다.
   const head = ["연도", "구분", "출하두수", ...t.metrics.map((m) => m.label)];
-  const rows = t.table.flatMap((r) => [[`${r.year}년`, "농가", `${(r.heads ?? 0).toLocaleString("ko-KR")}두`, ...r.farm], [`${r.year}년`, "전국", "-", ...r.national]]);
-  return `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) =>
-    `<tr>${r.map((v, i) => `<td class="${i < 2 ? "l" : ""}">${esc(v === null || v === undefined || v === "" ? "-" : v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const cell = (v) => `<td>${esc(v === null || v === undefined || v === "" ? "-" : v)}</td>`;
+  const body = t.table.map((r) => `<tbody>
+    <tr class="farm"><th scope="rowgroup" rowspan="2" class="rh">${esc(r.year)}년</th><td class="l">농가</td>${cell(`${(r.heads ?? 0).toLocaleString("ko-KR")}두`)}${r.farm.map(cell).join("")}</tr>
+    <tr class="nat"><td class="l">전국</td>${cell("-")}${r.national.map(cell).join("")}</tr></tbody>`).join("");
+  const cols = `<colgroup><col class="y"><col class="g"><col class="h">${t.metrics.map(() => "<col>").join("")}</colgroup>`;
+  return `<table class="trend">${cols}<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead>${body}</table>`;
 }
 
 // 추이 차트 7개. 근내지방도(BMS)를 맨 위에 전체 폭으로 크게, 나머지 6개는 3열. 값이 모두 없는 지표는 그리지 않는다.
@@ -88,17 +107,25 @@ function chartsBlock(t) {
         ctx.fillText(Number(ds.data[i]).toFixed(1), pt.x, below ? pt.y + 7 : pt.y - 7);
       });
     }); ctx.restore(); } };
+  // PDF 선명도: 캔버스를 화면 배율보다 크게(최소 3배) 그려 둔다. 1배로 그리면 PDF·인쇄에서 글자와 선이 흐리다.
+  var DPR = Math.max(window.devicePixelRatio || 1, 3), charts = [];
+  // 인쇄 미리보기는 쪽 폭이 화면과 달라, 바뀐 칸 크기에 맞춰 다시 그린다 (안 하면 차트가 늘어나거나 잘린다)
+  function fit() { charts.forEach(function (ch) { ch.resize(); }); }
+  window.addEventListener("beforeprint", fit);
+  window.addEventListener("afterprint", fit);
+  if (window.matchMedia) window.matchMedia("print").addEventListener("change", fit);
   D.charts.forEach(function (c, i) {
     var bar = c.type === "bar";
-    new Chart(document.getElementById("c" + i), {
+    charts.push(new Chart(document.getElementById("c" + i), {
       type: c.type, plugins: [labelPlugin],
       data: { labels: D.labels, datasets: [
         { label: "농가", data: c.farm, borderColor: FARM, backgroundColor: bar ? FARM : "rgba(29,78,216,0.10)", fill: !bar, borderWidth: bar ? 0 : 3.5, borderRadius: 4, tension: 0.25, pointRadius: 5.5, pointBackgroundColor: "#fff", pointBorderColor: FARM, pointBorderWidth: 3, order: 1 },
         { label: "전국 평균", data: c.national, borderColor: NAT, backgroundColor: bar ? "#FDBA74" : NAT, borderWidth: bar ? 2 : 2.8, borderDash: bar ? [] : [7, 4], borderRadius: 4, tension: 0.25, pointRadius: 4.5, pointStyle: "rectRot", pointBackgroundColor: NAT, pointBorderColor: "#fff", pointBorderWidth: 1.5, order: 2 } ] },
-      options: { responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 18, bottom: 6 } },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, devicePixelRatio: DPR, layout: { padding: { top: 18, bottom: 6 } },
         plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxWidth: 12, padding: 14, font: { size: 11, weight: "bold" } } }, tooltip: { enabled: true } },
-        scales: { x: { ticks: { font: { size: 11, weight: "bold" }, color: "#374151" }, grid: { display: false } }, y: { ticks: { font: { size: 10 }, color: "#4b5563" }, grid: { color: "#e5e7eb" }, grace: "15%" } } }
-    });
+        // offset: 첫·끝 연도의 점을 칸 가운데로 들여 놓아, 양 끝의 값 숫자와 '2026년' 글자가 잘리거나 축 눈금에 겹치지 않게 한다
+        scales: { x: { offset: true, ticks: { font: { size: 11, weight: "bold" }, color: "#374151" }, grid: { display: false } }, y: { ticks: { font: { size: 10 }, color: "#4b5563" }, grid: { color: "#e5e7eb" }, grace: "15%" } } }
+    }));
   });
 })();
 </script>`;
