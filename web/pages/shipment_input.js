@@ -1,6 +1,7 @@
 // 출하성적 입력 — 축평원 이력번호 조회 → 검토·선별 → 저장, 엑셀 미리보기 → 저장.
 // 조회·미리보기는 DB 에 쓰지 않는다. '저장' 버튼만 운영 DB 에 쓴다 (저장 규칙은 서버가 기존 앱과 같게 지킨다).
-import { api, esc, flash, num, table } from "../api.js?v=a5f741a14f";
+import { api, esc, flash, num, table } from "../api.js?v=f78927b79e";
+import { LOOKUP_MAX, splitForLookup } from "../lookup_split.js?v=f78927b79e";
 
 const STATUS = {
   new: ["신규", "bg-brand-tint text-pos"],
@@ -90,7 +91,7 @@ function apiTab(farm) {
   return `
     <label class="block text-sm text-muted mb-1" for="api-text">이력번호 (한 줄에 하나, 쉼표로 나눠도 됩니다 · 한 번에 200두까지)</label>
     <textarea id="api-text" rows="4" class="w-full rounded-xl border border-line bg-white px-3 py-2 kpi-value" placeholder="002154889011&#10;002154889012" autocomplete="off">${esc(st.text)}</textarea>
-    <button id="api-lookup" class="${btn} w-full mt-2 bg-brand text-white" ${st.busy ? "disabled" : ""}>${st.busy ? "축평원에 묻는 중… (많으면 1분 정도)" : "축평원 성적 조회 (저장 안 함)"}</button>
+    <button id="api-lookup" class="${btn} w-full mt-2 bg-brand text-white" ${st.busy ? "disabled" : ""}>${st.busy ? `축평원에 묻는 중…${st.progress ? ` (${num(st.progress.done)}/${num(st.progress.total)}두)` : ""}` : "축평원 성적 조회 (저장 안 함)"}</button>
     ${result}`;
 }
 
@@ -98,17 +99,31 @@ function bindApi(box, farm, redraw, onSaved) {
   const text = box.querySelector("#api-text");
   text.addEventListener("input", () => { st.text = text.value; });
   box.querySelector("#api-lookup").addEventListener("click", async () => {
-    st.busy = true; flash(""); redraw();
+    const { nos, chunks, duplicates } = splitForLookup(st.text);
+    if (nos.length > LOOKUP_MAX) {
+      flash(`<div class="rounded-xl border border-neg/40 bg-white p-3 mb-3 text-sm text-neg">한 번에 ${LOOKUP_MAX}두까지 조회할 수 있습니다. 나눠서 조회해주세요. (입력 ${num(nos.length)}두)</div>`);
+      return;
+    }
+    st.busy = true; st.progress = { done: 0, total: nos.length }; flash(""); redraw();
+    let L = null;
     try {
-      const res = await api(`/api/farms/${farm.id}/shipments/lookup`, { method: "POST", body: JSON.stringify({ text: st.text }) });
-      if (st.farmId !== farm.id) return;         // 기다리는 사이 다른 농가로 바뀌었으면 버린다
-      st.lookup = res;
+      // 빈 입력·잘못된 번호는 서버가 알려 주도록 그대로 한 번 보낸다
+      for (const part of chunks.length ? chunks : [[st.text]]) {
+        const res = await api(`/api/farms/${farm.id}/shipments/lookup`, { method: "POST", body: JSON.stringify({ text: part.join("\n") }) });
+        if (st.farmId !== farm.id) return;       // 기다리는 사이 다른 농가로 바뀌었으면 버린다
+        L = L ? mergeLookup(L, res, []) : res;
+        st.progress.done += part.length; redraw();
+      }
+      st.lookup = { ...L, duplicates: duplicates + (L.duplicates || 0) };
       st.off = new Set();
       st.confirm = false;
     } catch (e) {
-      st.lookup = null;
-      flash(`<div class="rounded-xl border border-neg/40 bg-white p-3 mb-3 text-sm text-neg">${esc(e.message)}</div>`);
-    } finally { st.busy = false; redraw(); }
+      // 중간에 끊기면 받아 둔 만큼은 남기고, 남은 번호는 다시 조회하게 알려 준다
+      st.lookup = L;
+      st.off = new Set();
+      const left = L ? nos.length - st.progress.done : nos.length;
+      flash(`<div class="rounded-xl border border-neg/40 bg-white p-3 mb-3 text-sm text-neg">${esc(e.message)}${L ? ` (받아 둔 ${num(L.records.length)}두는 아래에 있습니다. 남은 ${num(left)}두는 번호 칸에서 지우지 말고 나중에 다시 조회해 주세요.)` : ""}</div>`);
+    } finally { st.busy = false; st.progress = null; redraw(); }
   });
   if (!st.lookup) return;
   box.querySelector("#api-retry")?.addEventListener("click", async () => {
