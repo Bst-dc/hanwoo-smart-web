@@ -1,6 +1,6 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=66ce0dff08";
+import { esc, num } from "./api.js?v=daa76ae5b7";
 
 const CSS = `
 @page { size: A4; margin: 14mm; }
@@ -17,16 +17,16 @@ th, td { border: 1px solid #9ca3af; padding: calc(var(--fs, 14px) * 0.45) 6px; t
 th { background: #d4ebd9 !important; color: #14532d; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 td.l { text-align: left; white-space: nowrap; }
 .neg { color: #b91c1c; font-weight: 700; }
-.charts { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 8px; }
-.charts.two { grid-template-columns: repeat(2, 1fr); }
+/* 추이 차트 (2026-12 단정한 인쇄용): 상자·바탕색 없이 같은 크기 2열, 범례는 위에 한 번만 */
+.charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 22px; margin-bottom: 8px; }
 .page2 { break-before: page; page-break-before: always; }
-.chart { border: 1px solid #d1d5db; border-radius: 6px; padding: 6px; break-inside: avoid; }
-.chart h3 { font-size: 14px; margin: 0 0 4px; text-align: center; color: #1e3a8a; }
-.chart div { position: relative; height: 230px; }
-.chart.main { border: 2px solid #1d4ed8; background: #eff6ff; padding: 10px; }
-.chart.main h3 { font-size: 18px; }
-.chart.main div { height: 240px; }
-@media (max-width: 640px) { .charts.two { grid-template-columns: 1fr; } }
+.chart { border-top: 1px solid #d1d5db; padding-top: 6px; break-inside: avoid; }
+.chart h3 { font-size: 13px; margin: 0 0 2px; text-align: left; color: #1f2937; font-weight: 700; }
+.chart h3 small { color: #6b7280; font-weight: 400; font-size: 12px; }
+.chart div { position: relative; height: 190px; }
+.legend { display: flex; gap: 18px; align-items: center; font-size: 12px; color: #374151; margin: 0 0 8px; }
+.legend svg { vertical-align: middle; margin-right: 4px; }
+@media (max-width: 640px) { .charts { grid-template-columns: 1fr; } }
 .note { color: #6b7280; font-size: calc(var(--fs, 14px) - 2px); }
 .bar select { font-size: 14px; padding: 6px; }
 tr { break-inside: avoid; }
@@ -44,7 +44,7 @@ th { word-break: keep-all; }                     /* 한글 머리글은 낱말 �
 .trend col.y { width: 9%; } .trend col.g { width: 6.5%; } .trend col.h { width: 8.5%; }
 .trend tr.farm td { font-weight: 700; }
 .trend tr.nat td { background: #f3f4f6; color: #4b5563; }
-@media print { th, td { padding: 2px 4px; } h2 { margin: 10px 0 4px; } .meta { margin-bottom: 2px; } .charts.two { grid-template-columns: repeat(2, 1fr); } .chart div { height: 250px !important; } .chart.main div { height: 230px !important; } .chart.main { padding: 6px; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .bar { display: none; } .sheet { padding: 0; max-width: none; } }
+@media print { th, td { padding: 2px 4px; } h2 { margin: 10px 0 4px; } .meta { margin-bottom: 2px; } .chart div { height: 190px !important; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .bar { display: none; } .sheet { padding: 0; max-width: none; } }
 `;
 
 function compareTable(rows) {
@@ -65,48 +65,50 @@ function trendTable(t) {
   return `<table class="trend">${cols}<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead>${body}</table>`;
 }
 
-// 추이 차트 7개. 근내지방도(BMS)를 맨 위에 전체 폭으로 크게, 나머지 6개는 3열. 값이 모두 없는 지표는 그리지 않는다.
+// 추이 차트 7개 (2026-12 단정한 인쇄용). 모두 같은 크기의 선 차트를 2열로 한 쪽에 모은다.
+// 농가 = 진한 남색 실선·속이 찬 점, 전국 평균 = 회색 점선·속이 빈 점 (흑백 인쇄에서도 선 모양으로 구분).
+// 숫자는 마지막 연도 값만 적는다(연도별 값은 바로 위 종합 비교표에 있다). 값이 모두 없는 지표는 그리지 않는다.
 const CHARTS = [
-  { key: "bms", title: "근내지방도(BMS) 추이", type: "line", main: true },
-  { key: "carcass_weight", title: "도체중 추이 (kg)", type: "line" },
-  { key: "backfat", title: "등지방두께 추이 (mm)", type: "line" },
-  { key: "ribeye", title: "등심단면적 추이 (㎠)", type: "line" },
-  { key: "month_age", title: "출하월령 추이 (개월)", type: "line" },
-  { key: "c_grade", title: "C등급 출현율 (%)", type: "bar" },
-  { key: "q1plus", title: "1+등급 이상 출현율 (%)", type: "bar" },
+  { key: "bms", name: "근내지방도", unit: "BMS" },
+  { key: "carcass_weight", name: "도체중", unit: "kg" },
+  { key: "backfat", name: "등지방두께", unit: "mm" },
+  { key: "ribeye", name: "등심단면적", unit: "㎠" },
+  { key: "month_age", name: "출하월령", unit: "개월" },
+  { key: "c_grade", name: "C등급 출현율", unit: "%" },
+  { key: "q1plus", name: "1+등급 이상 출현율", unit: "%" },
 ];
+const FARM = "#1e40af", NAT = "#6b7280";
 
 function chartsBlock(t) {
   const specs = CHARTS.filter((c) => t.series[c.key] && [...t.series[c.key].farm, ...t.series[c.key].national].some((v) => v != null));
   if (!specs.length) return { html: "", script: "" };
-  const data = specs.map((c) => ({ ...c, farm: t.series[c.key].farm, national: t.series[c.key].national }));
-  const json = JSON.stringify({ labels: t.years.map((y) => `${y}년`), charts: data }).replace(/</g, "\\u003c");
-  const card = (c, i) => `<div class="chart${c.main ? " main" : ""}"><h3>${esc(c.title)}</h3><div><canvas id="c${i}"></canvas></div></div>`;
-  const first = data.map((c, i) => [c, i]).filter(([c]) => c.main);
-  const rest = data.map((c, i) => [c, i]).filter(([c]) => !c.main);
-  // 1쪽: 근내지방도 한 개(전체 폭). 2쪽: 나머지를 한 줄에 2개씩.
-  const html = `<div class="charts">${first.map(([c, i]) => card(c, i)).join("")}</div>`
-    + (rest.length ? `<div class="page2"><div class="charts two">${rest.map(([c, i]) => card(c, i)).join("")}</div></div>` : "");
+  const data = specs.map((c) => ({ farm: t.series[c.key].farm, national: t.series[c.key].national }));
+  const json = JSON.stringify({ labels: t.years.map((y) => `${y}년`), charts: data, farm: FARM, nat: NAT }).replace(/</g, "\\u003c");
+  const card = (c, i) => `<div class="chart"><h3>${esc(c.name)} <small>(${esc(c.unit)})</small></h3><div><canvas id="c${i}" role="img" aria-label="${esc(c.name)} 연도별 농가·전국 평균 추이"></canvas></div></div>`;
+  const key = (color, dash, filled) => `<svg width="26" height="10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" stroke="${color}" stroke-width="2"${dash ? ' stroke-dasharray="5 4"' : ""}/><circle cx="13" cy="5" r="3.5" fill="${filled ? color : "#fff"}" stroke="${color}" stroke-width="${filled ? 0 : 1.6}"/></svg>`;
+  const legend = `<div class="legend"><span>${key(FARM, false, true)}농가</span><span>${key(NAT, true, false)}전국 평균</span></div>`;
+  const html = `${legend}<div class="charts">${specs.map(card).join("")}</div>`;
   const script = `<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 (function () {
   var D = ${json};
-  if (typeof Chart === "undefined") { Array.prototype.forEach.call(document.querySelectorAll(".charts"), function (e) { e.style.display = "none"; }); return; }
-  var FARM = "#1D4ED8", NAT = "#EA580C";   // 농가=진한 파랑 실선, 전국=주황 점선 (흑백 인쇄에서도 선 모양으로 구분)
-  // 값 숫자: 두 값 중 큰 쪽은 점 위에, 작은 쪽은 점 아래에 적어 서로 겹치지 않게 한다. 막대는 항상 위.
-  var labelPlugin = { id: "vals", afterDatasetsDraw: function (ch) {
-    var ctx = ch.ctx; ctx.save(); ctx.font = "bold 11px 'Malgun Gothic', sans-serif"; ctx.textAlign = "center";
-    var isBar = ch.config.type === "bar";
+  if (typeof Chart === "undefined") { Array.prototype.forEach.call(document.querySelectorAll(".charts, .legend"), function (e) { e.style.display = "none"; }); return; }
+  // 끝값 숫자: 마지막 점 오른쪽에 적는다. 농가·전국 숫자가 세로로 13px 안에 붙으면 위아래로 벌려 겹치지 않게 한다.
+  var endLabels = { id: "endLabels", afterDatasetsDraw: function (ch) {
+    var ctx = ch.ctx, items = [];
     ch.data.datasets.forEach(function (ds, di) {
-      var other = ch.data.datasets[1 - di];
-      ctx.fillStyle = ds.borderColor;
-      ch.getDatasetMeta(di).data.forEach(function (pt, i) {
-        if (ds.data[i] == null) return;
-        var below = !isBar && other.data[i] != null && ds.data[i] < other.data[i];
-        ctx.textBaseline = below ? "top" : "bottom";
-        ctx.fillText(Number(ds.data[i]).toFixed(1), pt.x, below ? pt.y + 7 : pt.y - 7);
-      });
-    }); ctx.restore(); } };
+      var last = -1; ds.data.forEach(function (v, i) { if (v != null) last = i; });
+      if (last < 0) return;
+      var pt = ch.getDatasetMeta(di).data[last];
+      items.push({ x: pt.x + 8, y: pt.y, text: Number(ds.data[last]).toFixed(1), color: di === 0 ? "#111827" : "#4b5563", bold: di === 0 });
+    });
+    if (items.length === 2 && Math.abs(items[0].y - items[1].y) < 13) {
+      var up = items[0].y <= items[1].y ? items[0] : items[1], down = up === items[0] ? items[1] : items[0];
+      var mid = (up.y + down.y) / 2; up.y = mid - 6.5; down.y = mid + 6.5;
+    }
+    ctx.save(); ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    items.forEach(function (it) { ctx.font = (it.bold ? "bold " : "") + "11px 'Malgun Gothic', sans-serif"; ctx.fillStyle = it.color; ctx.fillText(it.text, it.x, it.y); });
+    ctx.restore(); } };
   // PDF 선명도: 캔버스를 화면 배율보다 크게(최소 3배) 그려 둔다. 1배로 그리면 PDF·인쇄에서 글자와 선이 흐리다.
   var DPR = Math.max(window.devicePixelRatio || 1, 3), charts = [];
   // 인쇄 미리보기는 쪽 폭이 화면과 달라, 바뀐 칸 크기에 맞춰 다시 그린다 (안 하면 차트가 늘어나거나 잘린다)
@@ -115,16 +117,16 @@ function chartsBlock(t) {
   window.addEventListener("afterprint", fit);
   if (window.matchMedia) window.matchMedia("print").addEventListener("change", fit);
   D.charts.forEach(function (c, i) {
-    var bar = c.type === "bar";
     charts.push(new Chart(document.getElementById("c" + i), {
-      type: c.type, plugins: [labelPlugin],
+      type: "line", plugins: [endLabels],
       data: { labels: D.labels, datasets: [
-        { label: "농가", data: c.farm, borderColor: FARM, backgroundColor: bar ? FARM : "rgba(29,78,216,0.10)", fill: !bar, borderWidth: bar ? 0 : 3.5, borderRadius: 4, tension: 0.25, pointRadius: 5.5, pointBackgroundColor: "#fff", pointBorderColor: FARM, pointBorderWidth: 3, order: 1 },
-        { label: "전국 평균", data: c.national, borderColor: NAT, backgroundColor: bar ? "#FDBA74" : NAT, borderWidth: bar ? 2 : 2.8, borderDash: bar ? [] : [7, 4], borderRadius: 4, tension: 0.25, pointRadius: 4.5, pointStyle: "rectRot", pointBackgroundColor: NAT, pointBorderColor: "#fff", pointBorderWidth: 1.5, order: 2 } ] },
-      options: { responsive: true, maintainAspectRatio: false, animation: false, devicePixelRatio: DPR, layout: { padding: { top: 18, bottom: 6 } },
-        plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxWidth: 12, padding: 14, font: { size: 11, weight: "bold" } } }, tooltip: { enabled: true } },
-        // offset: 첫·끝 연도의 점을 칸 가운데로 들여 놓아, 양 끝의 값 숫자와 '2026년' 글자가 잘리거나 축 눈금에 겹치지 않게 한다
-        scales: { x: { offset: true, ticks: { font: { size: 11, weight: "bold" }, color: "#374151" }, grid: { display: false } }, y: { ticks: { font: { size: 10 }, color: "#4b5563" }, grid: { color: "#e5e7eb" }, grace: "15%" } } }
+        { label: "농가", data: c.farm, borderColor: D.farm, backgroundColor: D.farm, borderWidth: 2, tension: 0, pointRadius: 4, pointBackgroundColor: D.farm, pointBorderColor: "#fff", pointBorderWidth: 1.5, order: 1 },
+        { label: "전국 평균", data: c.national, borderColor: D.nat, backgroundColor: "#fff", borderWidth: 2, borderDash: [5, 4], tension: 0, pointRadius: 3.5, pointBackgroundColor: "#fff", pointBorderColor: D.nat, pointBorderWidth: 1.6, order: 2 } ] },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, devicePixelRatio: DPR, layout: { padding: { top: 8, right: 4 } },
+        plugins: { legend: { display: false }, tooltip: { enabled: true } },
+        // offset: 첫·끝 연도의 점을 칸 가운데로 들여, 끝값 숫자가 들어갈 자리를 오른쪽에 남긴다
+        scales: { x: { offset: true, ticks: { font: { size: 11 }, color: "#374151" }, grid: { display: false }, border: { color: "#9ca3af" } },
+                  y: { grace: "20%", ticks: { font: { size: 10 }, color: "#6b7280", maxTicksLimit: 5 }, grid: { color: "#eceef1" }, border: { display: false } } } }
     }));
   });
 })();
@@ -151,7 +153,7 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
 <h2>전국 1:1 비교 <span class="note">(${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균)</span></h2>${compareTable(d.comparison)}
 ${profit ? `<h2>추정 수익성</h2>${profit}` : ""}
 <h2>최근 ${d.trend.years.length}년 전국 1:1 종합 비교표 (${d.trend.years[0]}~${d.trend.years.at(-1)}년) <span class="note">(${esc(gName)} 기준 · 연도별 각각 계산 · 전국 평균도 해당 연도)</span></h2>${trendTable(d.trend)}
-${ch.html ? `<h2>성적 변화 추이 (농가 vs 전국) <span class="note">(${esc(gName)} 기준)</span></h2>${ch.html}` : ""}
+${ch.html ? `<div class="page2"><h2>성적 변화 추이 (농가 vs 전국) <span class="note">(${esc(gName)} 기준)</span></h2>${ch.html}</div>` : ""}
 <p class="note">대구축협 한우 스마트 컨설팅 · 전국 평균은 축평원/KOSIS 자료 기준</p>
 </div>${ch.script}</body></html>`;
 }
