@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=51afdf0901";
+import { esc } from "./api.js?v=e250b77b09";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -35,10 +35,9 @@ export const INSIGHTS_CSS = `
 .ins .kpi .s { font-size: 12px; color: #4b5563; }
 .ins .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .ins .two ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; } .ins .two li { margin: 3px 0; }
-.ins .goal { margin-top: 10px; border: 1px solid #d1d5db; padding: 8px 10px; min-height: 2.4em; }
 .ins [contenteditable]:focus { outline: 2px solid #facc15; }
 @media (max-width: 640px) { .ins .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media print { .ins .cols, .ins .two { grid-template-columns: 1fr 1fr; } .ins [contenteditable] { outline: none; } }
+@media print { .ins .cols, .ins .two { grid-template-columns: 1fr 1fr; } .ins [contenteditable] { outline: none; } .ins th, .ins td { padding: 2px 4px; } .ins h4 { margin-bottom: 3px; } }
 `;
 
 // ── 2. 등급 분포 ───────────────────────────────────────────────
@@ -113,22 +112,29 @@ export function spreadHtml(sp) {
   if (!sp) return "";
   if (!sp.has_data) return `<div class="ins"><p class="note">출하 두수가 ${sp.n}두라 편차를 보지 않습니다 (${sp.min_n}두 이상일 때 계산).</p></div>`;
   const line = (label, s) => (s ? `<tr><th scope="row">${label}</th><td>${f1(s.avg)}</td><td>±${f1(s.sd)}</td><td>${f1(s.min)}</td><td>${f1(s.max)}</td></tr>` : "");
-  const bottom = `<table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">도체중 (kg)</th><th scope="col">BMS</th><th scope="col">등급</th><th scope="col">등지방 (mm)</th><th scope="col">출하월령</th></tr></thead><tbody>
-    ${sp.bottom.map((b) => `<tr><td>${esc(b.animal_no)}</td><td>${b.year ?? "-"}</td><td><b>${f1(b.carcass_weight)}</b></td><td>${b.bms ?? "-"}</td><td>${esc(b.grade)}</td><td>${f1(b.backfat)}</td><td>${f1(b.month_age)}</td></tr>`).join("")}</tbody></table>`;
+  // 하위 개체 표: 기준 칸(BMS 또는 도체중)을 굵게
+  const bottomTable = (list, boldKey) => `<table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">BMS</th><th scope="col">도체중 (kg)</th><th scope="col">등급</th><th scope="col">등지방 (mm)</th><th scope="col">출하월령</th></tr></thead><tbody>
+    ${list.map((b) => { const B = (k, v) => (k === boldKey ? `<b>${v}</b>` : v);
+      return `<tr><td>${esc(b.animal_no)}</td><td>${b.year ?? "-"}</td><td>${B("bms", b.bms ?? "-")}</td><td>${B("carcass_weight", f1(b.carcass_weight))}</td><td>${esc(b.grade)}</td><td>${f1(b.backfat)}</td><td>${f1(b.month_age)}</td></tr>`; }).join("")}</tbody></table>`;
+  const shownNote = (list, n) => (list.length < n ? ` · 낮은 ${list.length}두만 표시` : "");
+  const bmsBottom = sp.bms_bottom && sp.bms_bottom.length
+    ? `<h4 style="margin-top:12px">근내지방도 하위 20% (${sp.bms_bottom_n}두) <small>— 이 소들을 빼면 농가 평균이 <b class="good">${sgn(sp.bms_lift)}</b> 오릅니다${shownNote(sp.bms_bottom, sp.bms_bottom_n)} · BMS가 같으면 도체중이 가벼운 소부터</small></h4>${bottomTable(sp.bms_bottom, "bms")}` : "";
+  const wBottom = `<h4 style="margin-top:12px">도체중 하위 20% (${sp.bottom_n}두) <small>— 이 소들을 빼면 농가 평균이 <b class="good">${sgn(sp.lift)} kg</b> 오릅니다${shownNote(sp.bottom, sp.bottom_n)}</small></h4>${bottomTable(sp.bottom, "carcass_weight")}`;
   return `<div class="ins">
     <div class="legend"><span>점 하나가 한 마리:</span>${[...new Set(sp.weight.years || [])].sort().map((y) => `<span><i class="sw" style="background:${yearColor(sp.weight.years)(y)};border-radius:50%"></i>${y}년</span>`).join("")}
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#111827" stroke-width="2"/></svg>농가 평균</span>
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/></svg>전국 평균</span></div>
+    ${sp.bms ? `<h4>근내지방도 <small>(BMS · ${sp.bms.values.length}두)</small></h4>${strip(sp.bms, "근내지방도", true)}` : ""}
     <h4>도체중 <small>(kg · ${sp.n}두)</small></h4>${strip(sp.weight, "도체중", false)}
-    ${sp.bms ? `<h4>근내지방도 <small>(BMS)</small></h4>${strip(sp.bms, "근내지방도", true)}` : ""}
     <table style="margin-top:8px"><thead><tr><th scope="col"></th><th scope="col">평균</th><th scope="col">편차 (표준편차)</th><th scope="col">최저</th><th scope="col">최고</th></tr></thead>
-      <tbody>${line("도체중 (kg)", sp.weight)}${line("BMS", sp.bms)}</tbody></table>
-    <h4 style="margin-top:12px">도체중 하위 20% (${sp.bottom_n}두) <small>— 이 소들을 빼면 농가 평균이 <b class="good">${sgn(sp.lift)} kg</b> 오릅니다${sp.bottom.length < sp.bottom_n ? ` · 가벼운 ${sp.bottom.length}두만 표시` : ""}</small></h4>${bottom}
+      <tbody>${line("BMS", sp.bms)}${line("도체중 (kg)", sp.weight)}</tbody></table>
+    ${bmsBottom}
+    ${wBottom}
     <p class="note">점이 좁게 모일수록 고르게 키운 것입니다. 하위 개체의 출하월령·등급이 한쪽에 몰려 있으면 원인을 좁히기 쉽습니다.</p></div>`;
 }
 
 // ── 6. 방문용 한 장 요약 ────────────────────────────────────────
-/** editable: 인쇄 창에서 문장과 목표를 고칠 수 있게 한다 */
+/** editable: 인쇄 창에서 문장을 고칠 수 있게 한다 ("다음 방문까지 목표" 칸은 2026-12-10 사용자 요청으로 뺐다) */
 export function summaryHtml(s, { editable = false } = {}) {
   if (!s) return "";
   const ed = editable ? ' contenteditable="true"' : "";
@@ -140,6 +146,5 @@ export function summaryHtml(s, { editable = false } = {}) {
     <div class="kpis">${s.kpis.map(kpi).join("")}</div>
     <div class="two"><div><h4>잘하고 있는 점</h4>${s.good.length ? list(s.good) : '<p class="note">전국 평균보다 나은 항목이 없습니다.</p>'}</div>
       <div><h4>함께 볼 점</h4>${list(s.watch)}</div></div>
-    <div class="goal"${ed}><b>다음 방문까지 목표</b> &nbsp;${editable ? "" : '<span class="note">(인쇄 창에서 적을 수 있습니다)</span>'}</div>
-    <p class="note">문장은 자료에서 규칙으로 뽑았습니다(AI 아님).${editable ? " 인쇄 전에 문장과 목표를 눌러 고칠 수 있습니다." : ""} ▲는 좋은 쪽, ▼는 나쁜 쪽입니다(출하월령은 짧을수록 좋음).</p></div>`;
+    <p class="note">문장은 자료에서 규칙으로 뽑았습니다(AI 아님).${editable ? " 인쇄 전에 문장을 눌러 고칠 수 있습니다." : ""} ▲는 좋은 쪽, ▼는 나쁜 쪽입니다(출하월령은 짧을수록 좋음).</p></div>`;
 }

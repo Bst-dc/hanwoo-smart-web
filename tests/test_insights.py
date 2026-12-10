@@ -61,6 +61,20 @@ class SpreadTest(unittest.TestCase):
         self.assertEqual((sp["bottom_n"], sp["lift"]), (1, 17.0))
         self.assertEqual([b["animal_no"] for b in sp["bottom"]], ["a1"])
         self.assertEqual(sp["bottom"][0]["grade"], "3C")
+        # 근내지방도 하위: BMS 있는 5두(3,5,6,7,8) 중 round(1.0)=1두(a1). 평균 5.8 → 빼면 26/4=6.5 → +0.7
+        self.assertEqual((sp["bms_bottom_n"], sp["bms_lift"], [b["animal_no"] for b in sp["bms_bottom"]]), (1, 0.7, ["a1"]))
+
+    def test_bms_ties_break_by_lighter_weight(self):
+        cows = [("t1", 420, 4, "1", "B"), ("t2", 300, 4, "1", "B"), ("t3", 400, 6, "1+", "B"), ("t4", 410, 7, "1++", "A"),
+                ("t5", 390, 8, "1++", "A"), ("t6", 380, 9, "1++", "A"), ("t7", 370, 9, "1++", "A"), ("t8", 360, 9, "1++", "A"),
+                ("t9", 350, 9, "1++", "A"), ("t10", 340, 9, "1++", "A")]
+        sp = insights.spread(insights._rows(_conn(cows), 1, "암", [2025]), None, None)
+        self.assertEqual([b["animal_no"] for b in sp["bms_bottom"]], ["t2", "t1"])   # BMS 4 두 마리 중 가벼운 t2 먼저
+
+    def test_bms_bottom_comes_before_weight_in_summary(self):
+        s = insights.summary({}, {}, {"has_data": True, "lift": 17.0, "bottom_n": 1, "bms_lift": 0.7, "bms_bottom_n": 1}, None, span="최근 3년 ")
+        self.assertEqual(s["watch"], ["최근 3년 근내지방도 하위 1두가 농가 평균을 0.7 끌어내립니다.",
+                                      "최근 3년 도체중 하위 1두가 농가 평균을 17.0 kg 끌어내립니다."])
 
     def test_too_few_heads(self):
         sp = insights.spread(insights._rows(_conn(COWS[:4]), 1, "암", [2025]), 377.3, 4.7)

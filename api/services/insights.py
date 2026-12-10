@@ -83,28 +83,46 @@ def _stat(values: list[float], years: list) -> dict:
     return {"values": values, "years": years, "avg": round(m, 1), "sd": round(sd, 1), "min": min(values), "max": max(values)}
 
 
+def _bottom(rows, key: str, tie: str | None = None):
+    """key 가 낮은 순 하위 20%(최소 1두)와, 그 개체를 빼면 평균이 얼마나 오르나. tie: 값이 같을 때 더 낮은 쪽을 먼저(BMS 는 도체중)."""
+    def sort_key(r):
+        t = r[tie] if tie else None
+        return (float(r[key]), float(t) if t is not None else float("inf"))
+    ordered = sorted(rows, key=sort_key)
+    k = max(1, round(len(ordered) * BOTTOM_SHARE))
+    vals = [float(r[key]) for r in ordered]
+    rest = vals[k:]
+    lift = round(sum(rest) / len(rest) - sum(vals) / len(vals), 2 if key == "bms" else 1) if rest else 0.0
+    return ordered, k, lift
+
+
+def _item(r) -> dict:
+    num = lambda v: None if v is None else float(v)
+    return {"animal_no": r["animal_no"], "year": r["slaughter_year"], "carcass_weight": num(r["carcass_weight"]), "bms": num(r["bms"]),
+            "grade": f'{r["grade_quality"] or ""}{r["grade_yield"] or ""}' or "-", "backfat": num(r["backfat"]), "month_age": num(r["month_age"])}
+
+
 def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
-    """개체마다 도체중·BMS 점, 평균·표준편차(모집단), 도체중 하위 20% 와 그 개체를 빼면 평균이 얼마나 오르는지."""
+    """개체마다 도체중·BMS 점, 평균·표준편차(모집단), 도체중·BMS 각각 하위 20% 와 그 개체를 빼면 평균이 얼마나 오르는지."""
     w = [r for r in rows if r["carcass_weight"] is not None]
     if len(w) < SPREAD_MIN:
         return {"has_data": False, "n": len(w), "min_n": SPREAD_MIN}
     weights = [float(r["carcass_weight"]) for r in w]
     b_rows = [r for r in rows if r["bms"] is not None]
     bms = [float(r["bms"]) for r in b_rows]
-    ordered = sorted(w, key=lambda r: float(r["carcass_weight"]))
-    k = max(1, round(len(ordered) * BOTTOM_SHARE))
-    rest = [float(r["carcass_weight"]) for r in ordered[k:]]
-    lift = round(sum(rest) / len(rest) - sum(weights) / len(weights), 1)
-    num = lambda v: None if v is None else float(v)
-    return {
+    ordered, k, lift = _bottom(w, "carcass_weight")
+    out = {
         "has_data": True, "n": len(w),
         "weight": {**_stat(weights, [r["slaughter_year"] for r in w]), "national": nat_weight},
-        "bms": ({**_stat(bms, [r["slaughter_year"] for r in b_rows]), "national": nat_bms} if len(bms) >= SPREAD_MIN else None),
-        "bottom_n": k, "lift": lift,
-        "bottom": [{"animal_no": r["animal_no"], "year": r["slaughter_year"], "carcass_weight": num(r["carcass_weight"]), "bms": num(r["bms"]),
-                    "grade": f'{r["grade_quality"] or ""}{r["grade_yield"] or ""}' or "-", "backfat": num(r["backfat"]),
-                    "month_age": num(r["month_age"])} for r in ordered[:min(k, BOTTOM_SHOW)]],
+        "bms": None,
+        "bottom_n": k, "lift": lift, "bottom": [_item(r) for r in ordered[:min(k, BOTTOM_SHOW)]],
+        "bms_bottom_n": 0, "bms_lift": None, "bms_bottom": [],
     }
+    if len(bms) >= SPREAD_MIN:
+        out["bms"] = {**_stat(bms, [r["slaughter_year"] for r in b_rows]), "national": nat_bms}
+        b_ordered, bk, blift = _bottom(b_rows, "bms", tie="carcass_weight")
+        out.update(bms_bottom_n=bk, bms_lift=blift, bms_bottom=[_item(r) for r in b_ordered[:min(bk, BOTTOM_SHOW)]])
+    return out
 
 
 # 한 장 요약 — 규칙으로 문장을 만든다(AI 아님). key: (항목 이름, 단위, 낮을수록 좋은가)
@@ -153,6 +171,9 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
             good.append(f"근내지방도가 3년 연속 올랐습니다 ({a:.1f} → {c:.1f}).")
         elif a > b > c:
             watch.append(f"근내지방도가 3년 연속 내렸습니다 ({a:.1f} → {c:.1f}).")
+    # 하위 개체: 근내지방도를 먼저(사용자 요청 2026-12-10), 그다음 도체중
+    if sp.get("has_data") and (sp.get("bms_lift") or 0) >= 0.3:
+        watch.append(f"{span}근내지방도 하위 {sp['bms_bottom_n']}두가 농가 평균을 {sp['bms_lift']:.1f} 끌어내립니다.")
     if sp.get("has_data") and sp["lift"] >= 5:
         watch.append(f"{span}도체중 하위 {sp['bottom_n']}두가 농가 평균을 {sp['lift']:.1f} kg 끌어내립니다.")
     if not watch:
