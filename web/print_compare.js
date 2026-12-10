@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=fe5553a854";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "./insights_view.js?v=fe5553a854";
+import { esc, num } from "./api.js?v=d6ff2863ce";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "./insights_view.js?v=d6ff2863ce";
 
 const CSS = `
 @page { size: A4; margin: 14mm; }

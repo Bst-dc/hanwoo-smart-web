@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=fe5553a854";
+import { esc } from "./api.js?v=d6ff2863ce";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -52,7 +52,7 @@ export function gradesHtml(g, gName, natYear) {
   const cmax = Math.max(1, ...g.cross.flat());
   const cell = (n) => { const a = n / cmax; return `<td style="background:rgba(30,64,175,${(a * 0.55).toFixed(2)});color:${a > 0.6 ? "#fff" : "#111827"}">${n || "·"}</td>`; };
   const yTotals = g.yield.map((y) => `<td><b>${y.count}</b></td>`).join("");
-  const cross = `<table><thead><tr><th scope="col">육질 \\ 육량</th>${g.yield.map((y) => `<th scope="col">${y.grade}</th>`).join("")}<th scope="col">계</th></tr></thead><tbody>
+  const cross = `<table><thead><tr><th scope="col">육질 ↓ · 육량 →</th>${g.yield.map((y) => `<th scope="col">${y.grade}</th>`).join("")}<th scope="col">계</th></tr></thead><tbody>
       ${g.quality.map((q, i) => `<tr><th scope="row">${esc(q.grade)}</th>${g.cross[i].map(cell).join("")}<td><b>${q.count}</b></td></tr>`).join("")}
       <tr><th scope="row">계</th>${yTotals}<td><b>${g.n - g.other}</b></td></tr></tbody></table>`;
   const c = g.yield.find((y) => y.grade === "C");
