@@ -1,57 +1,80 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=fe5553a854";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "./insights_view.js?v=fe5553a854";
+import { esc, num } from "./api.js?v=a5f741a14f";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml } from "./insights_view.js?v=a5f741a14f";
 
 const CSS = `
-@page { size: A4; margin: 14mm; }
+/* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.
+   색은 검정·회색, 판정 글자만 좋음(남색)·보완(빨강). 기본 글자 16px(12pt), 위 '글자 크기'로 바꿀 수 있다. */
+@page { size: A4; margin: 14mm 15mm; }
 * { box-sizing: border-box; }
-body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #1f2937; margin: 0; font-size: var(--fs, 14px); }
-.bar { padding: 10px 14px; background: #f3f4f6; border-bottom: 1px solid #d1d5db; display: flex; gap: 12px; align-items: center; }
-.bar button { padding: 8px 14px; font-size: 14px; font-weight: 700; border: 0; border-radius: 8px; background: #166534; color: #fff; cursor: pointer; }
-.sheet { max-width: 190mm; margin: 0 auto; padding: 16px; }
-h1 { font-size: calc(var(--fs, 14px) + 8px); margin: 0 0 4px; }
-h2 { font-size: calc(var(--fs, 14px) + 2px); margin: 16px 0 6px; border-left: 4px solid #166534; padding-left: 8px; }
-.meta { color: #4b5563; margin-bottom: 4px; }
-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-th, td { border: 1px solid #9ca3af; padding: calc(var(--fs, 14px) * 0.45) 6px; text-align: center; }
-th { background: #d4ebd9 !important; color: #14532d; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-td.l { text-align: left; white-space: nowrap; }
-.neg { color: #b91c1c; font-weight: 700; }
-/* 추이 차트 (2026-12 단정한 인쇄용): 상자·바탕색 없이 같은 크기 2열, 범례는 위에 한 번만 */
+body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #111; margin: 0; font-size: var(--fs, 16px); line-height: 1.55; }
+.bar { padding: 10px 14px; background: #f3f4f6; border-bottom: 1px solid #d1d5db; display: flex; gap: 12px; align-items: center; font-size: 14px; }
+.bar button { padding: 8px 14px; font-size: 14px; font-weight: 700; border: 0; border-radius: 8px; background: #222; color: #fff; cursor: pointer; }
+.bar select { font-size: 14px; padding: 6px; }
+.sheet { max-width: 180mm; margin: 0 auto; padding: 16px; }
+.doc-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #111; padding-bottom: 8px; margin-bottom: 12px; }
+h1 { font-size: calc(var(--fs, 16px) * 1.9); margin: 0; letter-spacing: 1px; font-weight: 700; }
+.doc-head .date { font-weight: 700; font-size: calc(var(--fs, 16px) - 1px); }
+table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+th, td { border: 1px solid #333; padding: 6px 8px; text-align: center; }
+th { background: #e6e6e6 !important; color: #111; font-weight: 700; word-break: keep-all; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.info { border: 2px solid #111; }
+.info th { background: #efefef !important; width: 19%; }
+.info td { width: 31%; text-align: left; font-weight: 700; }
+h2 { font-size: calc(var(--fs, 16px) + 3px); font-weight: 700; margin: 16px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #222; break-after: avoid; page-break-after: avoid; }
+h2 .sub { font-size: calc(var(--fs, 16px) - 3px); font-weight: 400; color: #444; margin-left: 6px; }
+.data { border-top: 2.5px solid #111; border-bottom: 2.5px solid #111; }
+.data th, .data td { border-width: 1.5px; padding: 7px 10px; }
+.data thead th { border-bottom: 2px solid #111; }
+.data tbody th { background: none !important; text-align: left; padding-left: 12px; }
+.data td.num { text-align: right; }
+.data td.mine { font-weight: 700; background: #fafafa; }
+.data td.judge { font-weight: 700; font-size: calc(var(--fs, 16px) + 1px); }
+.good { color: #0a4b8c; } .mid { color: #333; } .fix { color: #b01818; }
+.notes { list-style: none; margin: 6px 0 10px; padding-left: 4px; }
+.notes li { margin-bottom: 5px; }
+.notes:focus { outline: 2px solid #facc15; }
+.doc-foot { margin-top: 14px; border-top: 1px solid #777; padding-top: 4px; font-size: calc(var(--fs, 16px) - 4px); color: #444; }
+.note { color: #444; font-size: calc(var(--fs, 16px) - 3px); }
+/* 추이 차트: 같은 크기 2열, 범례는 위에 한 번만 (선 모양은 2026-12 A안 그대로) */
 .charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 22px; margin-bottom: 8px; }
 .page2 { break-before: page; page-break-before: always; }
-.chart { border-top: 1px solid #d1d5db; padding-top: 6px; break-inside: avoid; }
-.chart h3 { font-size: 13px; margin: 0 0 2px; text-align: left; color: #1f2937; font-weight: 700; }
-.chart h3 small { color: #6b7280; font-weight: 400; font-size: 12px; }
+.chart { border-top: 1.5px solid #333; padding-top: 6px; break-inside: avoid; }
+.chart h3 { font-size: calc(var(--fs, 16px) - 1px); margin: 0 0 2px; text-align: left; font-weight: 700; }
+.chart h3 small { color: #444; font-weight: 400; font-size: calc(var(--fs, 16px) - 3px); }
 .chart div { position: relative; height: 190px; }
-.legend { display: flex; gap: 18px; align-items: center; font-size: 12px; color: #374151; margin: 0 0 8px; }
+.legend { display: flex; gap: 18px; align-items: center; font-size: calc(var(--fs, 16px) - 2px); margin: 0 0 8px; }
 .legend svg { vertical-align: middle; margin-right: 4px; }
 @media (max-width: 640px) { .charts { grid-template-columns: 1fr; } }
-.note { color: #6b7280; font-size: calc(var(--fs, 14px) - 2px); }
-.bar select { font-size: 14px; padding: 6px; }
 tr { break-inside: avoid; }
-/* PDF 품질 (2026-12): 숫자 자릿수 정렬, 제목만 쪽 끝에 홀로 남지 않게, 연도 묶음(농가+전국)이 쪽 사이에서 갈라지지 않게 */
-table { font-variant-numeric: tabular-nums; }
 thead { display: table-header-group; }          /* 표가 다음 쪽으로 넘어가면 머리글 줄을 다시 찍는다 */
-h2, h3 { break-after: avoid; page-break-after: avoid; }
-th.rh { background: none !important; color: inherit; font-weight: 600; text-align: left; white-space: nowrap; }
-.trend tbody { break-inside: avoid; }
-.trend tbody + tbody tr:first-child > * { border-top: 2px solid #6b7280; }
-th { word-break: keep-all; }                     /* 한글 머리글은 낱말 중간('출하두|수')이 아니라 띄어쓰기에서만 줄을 바꾼다 */
-.trend { table-layout: fixed; font-size: calc(var(--fs, 14px) - 1px); }   /* 10칸이 A4 폭(190mm) 안에 들어가게 */
-.trend th, .trend td { padding-left: 2px; padding-right: 2px; }
+h3 { break-after: avoid; page-break-after: avoid; }
+th.rh { background: none !important; color: inherit; text-align: left; white-space: nowrap; }
+td.l { text-align: left; white-space: nowrap; }
+/* 최근 3년 표: 10칸이라 글자를 한 단계 줄여 A4 폭에 맞춘다. 연도 묶음(농가+전국)은 쪽 사이에서 갈라지지 않게 */
+.trend { table-layout: fixed; font-size: calc(var(--fs, 16px) - 3px); border-top: 2.5px solid #111; border-bottom: 2.5px solid #111; }
+.trend th, .trend td { padding: 4px 2px; }
 .trend th { line-height: 1.25; }
 .trend col.y { width: 9%; } .trend col.g { width: 6.5%; } .trend col.h { width: 8.5%; }
+.trend tbody { break-inside: avoid; }
+.trend tbody + tbody tr:first-child > * { border-top: 2px solid #111; }
 .trend tr.farm td { font-weight: 700; }
-.trend tr.nat td { background: #f3f4f6; color: #4b5563; }
-@media print { th, td { padding: 2px 4px; } h2 { margin: 10px 0 4px; } .meta { margin-bottom: 2px; } .chart div { height: 190px !important; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .bar { display: none; } .sheet { padding: 0; max-width: none; } }
+.trend tr.nat td { color: #555; }
+@page { @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; color: #555; } }
+@media print { .bar { display: none; } .sheet { padding: 0; max-width: none; } .chart div { height: 190px !important; } .notes:focus { outline: none; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 `;
+
+// 판정 글자: 좋음 · 보통 · 보완 세 단계로 쉽게 (서버 진단 문구 → 세 단계). '적정'은 보통, '-'는 그대로.
+const BEST = new Set(["우수 (▲)", "우수 (▼)", "단기출하 (우수)"]);
+const judge = (t) => (t === "-" ? ["-", "mid"] : BEST.has(t) ? ["좋음", "good"] : t === "적정" ? ["보통", "mid"] : ["보완", "fix"]);
 
 function compareTable(rows) {
   // 첫 칸은 줄 머리글(th scope=row) — 화면 읽기 프로그램이 값마다 어느 평가항목인지 알려 준다
-  return `<table><thead><tr><th scope="col">평가항목</th><th scope="col">농가</th><th scope="col">전국 평균</th><th scope="col">격차</th><th scope="col">진단</th></tr></thead><tbody>${rows.map((r) =>
-    `<tr><th scope="row" class="rh">${esc(r.item)}</th><td>${esc(r.farm)}</td><td>${esc(r.national)}</td><td class="${String(r.diff).startsWith("-") ? "neg" : ""}">${esc(r.diff)}</td><td>${esc(r.diagnosis)}</td></tr>`).join("")}</tbody></table>`;
+  return `<table class="data"><colgroup><col style="width:30%"><col style="width:18%"><col style="width:18%"><col style="width:18%"><col style="width:16%"></colgroup>
+    <thead><tr><th scope="col">항목</th><th scope="col">우리 농가</th><th scope="col">전국 평균</th><th scope="col">차이</th><th scope="col">판정</th></tr></thead><tbody>${rows.map((r) => {
+    const [word, cls] = judge(r.diagnosis);
+    return `<tr><th scope="row">${esc(r.item)}</th><td class="num mine">${esc(r.farm)}</td><td class="num">${esc(r.national)}</td><td class="num">${esc(r.diff)}</td><td class="judge ${cls}">${word}</td></tr>`; }).join("")}</tbody></table>`;
 }
 
 function trendTable(t) {
@@ -143,29 +166,51 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   // 추정 수익성은 인쇄본에서 뺐다(2026-12-10 사용자 요청). 화면에는 그대로 있다.
   const ch = chartsBlock(d.trend);
   const today = new Date().toLocaleDateString("ko-KR");
-  // 추가 분석(2026-12): 한 장 요약은 1쪽 맨 위, 등급 분포·개체 편차는 차트 다음 쪽.
+  // 문서 순서: 1 전국 평균과 비교 · 2 잘된 점 · 3 보완할 점 · 4 최근 3년 성적 · 5 연도별 변화(차트) · 6 등급 분포 · 7 개체별 편차
   const ins = d.insights;
-  const scope = ins ? `${esc(GN[ins.gender] || ins.gender)} · ${ins.year ? `${ins.year}년` : "전체 누적"} ${num(ins.n)}두 · 전국 ${ins.national_year}년` : "";
-  const summary = ins?.summary ? `<h2>한눈에 보기 <span class="note">(${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균)</span></h2>${summaryHtml(ins.summary, { editable: true })}` : "";
-  const grades = gradesHtml(ins?.grades, GN[ins?.gender] || "", ins?.national_year);
+  const yrs = ins?.years || [];        // 등급 분포·개체 편차는 최근 3년(추이와 같은 해들), 전국 값은 그 해들의 평균
+  const span = yrs.length > 1 ? `${yrs[0]}~${yrs.at(-1)}년` : yrs.length ? `${yrs[0]}년` : "전체";
+  const natLabel = yrs.length > 1 ? `${yrs.length}년 평균` : `${yrs[0] ?? ""}년`;
+  const scope = ins ? `${span} 출하 ${esc(GN[ins.gender] || ins.gender)} ${num(ins.n)}두, 전국은 ${natLabel}` : "";
+  let no = 0;
+  const h2 = (title, sub = "") => `<h2>${++no}. ${title}${sub ? `<span class="sub">(${sub})</span>` : ""}</h2>`;
+  const sum = ins?.summary;
+  // 문장은 인쇄 전에 눌러 고칠 수 있다
+  const notes = (items) => `<ul class="notes" contenteditable="true">${items.map((t, k) => `<li>${k + 1}) ${esc(t)}</li>`).join("")}</ul>`;
+  const grades = gradesHtml(ins?.grades, GN[ins?.gender] || "", `전국 ${natLabel}`);
   const spread = spreadHtml(ins?.spread);
-  const extra = grades || spread ? `<div class="page2">${grades ? `<h2>등급 분포 <span class="note">(${scope})</span></h2>${grades}` : ""}
-${spread ? `<h2>개체 편차 — 얼마나 고르게 키웠나 <span class="note">(${scope})</span></h2>${spread}` : ""}</div>` : "";
+  const trendYears = `${d.trend.years[0]}~${d.trend.years.at(-1)}년`;
+  const body = [
+    `${h2("전국 평균과 성적 비교", `전국 ${esc(d.national_year)}년 평균`)}${compareTable(d.comparison)}`,
+    sum ? `${h2("잘된 점")}${sum.good.length ? notes(sum.good) : '<p class="notes">전국 평균보다 나은 항목이 없습니다.</p>'}` : "",
+    sum ? `${h2("보완할 점")}${notes(sum.watch)}` : "",
+    `${h2(`최근 ${d.trend.years.length}년 성적`, `${trendYears}, 연도마다 그 해 전국 평균과 비교`)}${trendTable(d.trend)}`,
+    // 큰 글씨라 1쪽이 넘친다 — 차트는 새 쪽을 강제하지 않고 3년 표 뒤에 이어 흐르게 둔다(차트 하나는 쪽 사이에서 갈라지지 않음)
+    ch.html ? `${h2("연도별 변화", trendYears)}${ch.html}` : "",
+    grades ? `<div class="page2">${h2("등급 분포", scope)}${grades}</div>` : "",
+    spread ? `<div class="page2">${h2("개체별 편차", scope)}${spread}</div>` : "",
+  ].join("\n");
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(f.name)} 전국 1:1 비교표</title><style>${CSS}${INSIGHTS_CSS}</style></head><body>
-<div class="bar"><button onclick="window.print()">인쇄 (A4)</button><label>글자 크기 <select onchange="document.documentElement.style.setProperty('--fs', this.value)"><option value="12px">작게</option><option value="14px" selected>보통</option><option value="16px">크게</option><option value="18px">아주 크게</option></select></label><span>인쇄 창에서 'PDF로 저장'을 고르면 파일로도 받을 수 있습니다.</span></div>
+<title>${esc(f.name)} 한우 출하성적 비교표</title><style>${CSS}${INSIGHTS_CSS}${DOC_INS_CSS}</style></head><body>
+<div class="bar"><button onclick="window.print()">인쇄 (A4)</button><label>글자 크기 <select onchange="document.documentElement.style.setProperty('--fs', this.value)"><option value="14px">작게</option><option value="16px" selected>보통</option><option value="18px">크게</option><option value="20px">아주 크게</option></select></label><span>문장은 눌러서 고칠 수 있습니다. 인쇄 창에서 'PDF로 저장'을 고르면 파일로도 받습니다.</span></div>
 <div class="sheet">
-<h1>출하성적 전국 1:1 비교표</h1>
-<div class="meta"><b>${esc(f.name)}</b> (조합원번호 ${esc(f.code || "미등록")}, ${esc(f.region || "지역 미입력")}) · 출력일 ${esc(today)}</div>
-<div class="meta">${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균 · 총 ${num(d.total_count)}두</div>
-${summary}
-<h2>전국 1:1 비교 <span class="note">(${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균)</span></h2>${compareTable(d.comparison)}
-<h2>최근 ${d.trend.years.length}년 전국 1:1 종합 비교표 (${d.trend.years[0]}~${d.trend.years.at(-1)}년) <span class="note">(${esc(gName)} 기준 · 연도별 각각 계산 · 전국 평균도 해당 연도)</span></h2>${trendTable(d.trend)}
-${ch.html ? `<div class="page2"><h2>성적 변화 추이 (농가 vs 전국) <span class="note">(${esc(gName)} 기준)</span></h2>${ch.html}</div>` : ""}
-${extra}
-<p class="note">대구축협 한우 스마트 컨설팅 · 전국 평균은 축평원/KOSIS 자료 기준</p>
+<div class="doc-head"><h1>한우 출하성적 비교표</h1><div class="date">출력일: ${esc(today)}</div></div>
+<table class="info"><tr><th scope="row">농가명</th><td>${esc(f.name)}${f.region ? ` (${esc(f.region)})` : ""}</td><th scope="row">조합원번호</th><td>${esc(f.code || "미등록")}</td></tr>
+  <tr><th scope="row">출하 구분</th><td>${esc(gName)} (${esc(yearCaption)})</td><th scope="row">출하 두수</th><td>${num(d.total_count)}두</td></tr></table>
+${body}
+<p class="doc-foot">대구축협 한우 컨설팅. 자료: 축산물품질평가원 등급판정 결과, 전국 평균은 축산물품질평가원·KOSIS 통계.</p>
 </div>${ch.script}</body></html>`;
 }
+
+// 문서용으로 추가 분석 표를 본문 표와 같은 모양(회색 머리글·진한 선)으로 맞춘다
+const DOC_INS_CSS = `
+.ins { font-size: calc(var(--fs, 16px) - 3px); }
+.ins th, .ins td { border-color: #333; }
+.ins thead th { background: #e6e6e6 !important; color: #111; }
+.ins h4 { font-size: calc(var(--fs, 16px) - 1px); }
+.ins h4 small, .ins .note { color: #444; }
+@media print { .ins { line-height: 1.35; } .ins svg[role="img"] { max-width: 600px; } }   /* 개체별 편차가 한 쪽에 들어가게 */
+`;
 
 export function openCompareSheet(html) {
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
