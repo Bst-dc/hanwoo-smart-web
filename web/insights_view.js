@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=f78927b79e";
+import { esc } from "./api.js?v=b3c82433b5";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -19,6 +19,7 @@ export const INSIGHTS_CSS = `
 .ins h4 small { color: #6b7280; font-weight: 400; }
 .ins .note { color: #6b7280; font-size: 12px; margin: 8px 0 0; }
 .ins .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #374151; margin: 0 0 6px; align-items: center; }
+.ins .legend svg { display: inline-block; vertical-align: middle; margin-right: 4px; }   /* 화면 기본 스타일이 svg 를 블록으로 만들어 기호가 글자 위로 올라가는 것을 막는다 */
 .ins .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }
 .ins .hbar { border: 0; }
 .ins .hbar td { border: 0; padding: 2px 4px; text-align: left; }
@@ -26,6 +27,8 @@ export const INSIGHTS_CSS = `
 .ins .hbar td.num { width: 1%; text-align: right; font-size: 12px; color: #374151; white-space: nowrap; }
 .ins .bars i { display: block; height: 9px; margin: 1px 0; border-radius: 0 2px 2px 0; }
 .ins svg[role="img"] { display: block; max-width: 720px; }   /* 넓은 화면에서 점그래프 글자가 커지지 않게 */
+.ins .data { border-top: 2.5px solid #111; border-bottom: 2.5px solid #111; }
+.ins .read { margin: 6px 0 0; }
 .ins .good { color: #15803d; font-weight: 700; } .ins .bad { color: #b91c1c; font-weight: 700; }
 .ins .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
 .ins .kpi { border-top: 2px solid ${FARM}; padding-top: 6px; }
@@ -130,6 +133,64 @@ export function spreadHtml(sp) {
     ${bmsBottom}
     ${wBottom}
     </div>`;
+}
+
+// ── 7. 육량등급 원인 ───────────────────────────────────────────────
+// 가로 = 등심단면적, 세로 = 등지방두께, 점 크기 = 도체중, 모양·색 = 육량등급(A 속 빈 원, B 회색 원, C 빨간 마름모 — 흑백 인쇄에서도 구분).
+// 점선 십자 = 전국 평균. 왼쪽 위(등지방 두껍고 등심 작은 쪽)에 C가 몰려 있는지 본다.
+const NAT_LINE = "#6b7280", C_RED = "#b01818";
+function yieldChart(yc) {
+  const W = 640, H = 330, L = 50, Rm = 20, T = 16, B = 44, pw = W - L - Rm, ph = H - T - B;
+  const nat = yc.national || {}, has = (v) => v !== null && v !== undefined;
+  const xs = yc.points.map((p) => p.ribeye).concat(has(nat.ribeye) ? [nat.ribeye] : []);
+  const ys = yc.points.map((p) => p.backfat).concat(has(nat.backfat) ? [nat.backfat] : []);
+  const sx = niceStep(Math.max(Math.max(...xs) - Math.min(...xs), 1)), sy = niceStep(Math.max(Math.max(...ys) - Math.min(...ys), 1));
+  const x0 = Math.floor(Math.min(...xs) / sx) * sx, x1 = Math.max(Math.ceil(Math.max(...xs) / sx) * sx, x0 + sx);
+  const y0 = Math.max(0, Math.floor(Math.min(...ys) / sy) * sy), y1 = Math.max(Math.ceil(Math.max(...ys) / sy) * sy, y0 + sy);
+  const X = (v) => L + ((v - x0) / (x1 - x0)) * pw, Y = (v) => T + ph - ((v - y0) / (y1 - y0)) * ph;
+  const ws = yc.points.map((p) => p.weight), wmin = Math.min(...ws), wmax = Math.max(...ws);
+  const rad = (w) => 3.6 + (wmax > wmin ? ((w - wmin) / (wmax - wmin)) * 5.4 : 2.7);
+  let g = "";
+  for (let t = x0; t <= x1 + 1e-9; t += sx) g += `<line x1="${X(t)}" y1="${T}" x2="${X(t)}" y2="${T + ph}" stroke="#eceef1"/><text x="${X(t)}" y="${T + ph + 16}" font-size="12" fill="#444" text-anchor="middle">${+t.toFixed(1)}</text>`;
+  for (let u = y0; u <= y1 + 1e-9; u += sy) g += `<line x1="${L}" y1="${Y(u)}" x2="${L + pw}" y2="${Y(u)}" stroke="#eceef1"/><text x="${L - 6}" y="${Y(u) + 4}" font-size="12" fill="#444" text-anchor="end">${+u.toFixed(1)}</text>`;
+  g += `<line x1="${L}" y1="${T + ph}" x2="${L + pw}" y2="${T + ph}" stroke="#333"/>`;
+  if (has(nat.ribeye)) g += `<line x1="${X(nat.ribeye)}" y1="${T}" x2="${X(nat.ribeye)}" y2="${T + ph}" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/><text x="${X(nat.ribeye) + 4}" y="${T + 11}" font-size="12" fill="#444">전국 ${f1(nat.ribeye)}</text>`;
+  if (has(nat.backfat)) g += `<line x1="${L}" y1="${Y(nat.backfat)}" x2="${L + pw}" y2="${Y(nat.backfat)}" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/><text x="${L + pw - 2}" y="${Y(nat.backfat) - 5}" font-size="12" fill="#444" text-anchor="end">전국 ${f1(nat.backfat)}</text>`;
+  g += `<text x="${L + 6}" y="${T + 13}" font-size="12" fill="${NAT_LINE}" paint-order="stroke" stroke="#fff" stroke-width="3">↖ 등지방 두껍고 등심 작은 쪽</text>`;
+  for (const grade of ["B", "A", "C"]) {       // C 를 맨 위에 그려 가려지지 않게
+    for (const p of yc.points.filter((q) => q.grade === grade)) {
+      const cx = X(p.ribeye).toFixed(1), cy = Y(p.backfat).toFixed(1), r = rad(p.weight);
+      if (grade === "A") g += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="#fff" stroke="#4b5563" stroke-width="1.8"/>`;
+      else if (grade === "B") g += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="#9ca3af" stroke="#fff" stroke-width="1"/>`;
+      else { const d = r * 1.3; g += `<polygon points="${cx},${cy - d} ${+cx + d},${cy} ${cx},${+cy + d} ${cx - d},${cy}" fill="${C_RED}" stroke="#fff" stroke-width="1"/>`; }
+    }
+  }
+  g += `<text x="${L + pw / 2}" y="${H - 6}" font-size="13" font-weight="700" text-anchor="middle">등심단면적 (㎠)</text>`
+    + `<text transform="translate(13 ${T + ph / 2}) rotate(-90)" font-size="13" font-weight="700" text-anchor="middle">등지방두께 (mm)</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="등심단면적과 등지방두께 산점도. 육량 C등급 ${yc.c_count}두">${g}</svg>`;
+}
+
+export function yieldCauseHtml(yc) {
+  if (!yc) return "";
+  if (!yc.has_data) return `<div class="ins"><p class="note">육량등급·등지방·등심단면적이 모두 있는 소가 ${yc.n}두라 보지 않습니다 (${yc.min_n}두 이상일 때 계산).</p></div>`;
+  const by = Object.fromEntries(yc.by_grade.map((x) => [x.grade, x]));
+  const dot = (svg, text) => `<span>${svg}${text}</span>`;
+  const legend = `<div class="legend">${dot(`<svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#fff" stroke="#4b5563" stroke-width="1.8"/></svg>`, `A등급 ${by.A.count}두`)}
+    ${dot(`<svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#9ca3af"/></svg>`, `B등급 ${by.B.count}두`)}
+    ${dot(`<svg width="16" height="16" aria-hidden="true"><polygon points="8,1 15,8 8,15 1,8" fill="${C_RED}"/></svg>`, `<b>C등급 ${by.C.count}두</b>`)}
+    <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/></svg>전국 평균</span><span>점이 클수록 도체중이 무겁습니다</span></div>`;
+  const nat = yc.national || {};
+  const table = `<table class="data"><thead><tr><th scope="col">육량등급</th><th scope="col">두수</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
+    ${yc.by_grade.map((x) => `<tr><th scope="row">${x.grade}</th><td>${x.count}두</td><td>${f1(x.backfat)}</td><td>${f1(x.ribeye)}</td><td>${f1(x.weight)}</td></tr>`).join("")}
+    <tr><th scope="row">전국 평균</th><td>-</td><td>${f1(nat.backfat)}</td><td>${f1(nat.ribeye)}</td><td>${f1(nat.weight)}</td></tr></tbody></table>`;
+  const read = yc.diff
+    ? `육량 C ${yc.c_count}두는 A·B보다 등지방이 평균 <b>${sgn(yc.diff.backfat)} mm</b>, 등심단면적이 <b>${sgn(yc.diff.ribeye)} ㎠</b>, 도체중이 <b>${sgn(yc.diff.weight)} kg</b> 차이 납니다.`
+    : (yc.c_count ? "A·B등급 소가 없어 비교하지 않았습니다." : "육량 C등급 소가 없습니다.");
+  const list = yc.c_items.length ? `<h4 style="margin-top:12px">육량 C등급 소 <small>(등지방이 두꺼운 순, ${yc.c_count}두 중 ${yc.c_items.length}두)</small></h4>
+    <table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
+    ${yc.c_items.map((c) => `<tr><td>${esc(c.animal_no)}</td><td>${c.year ?? "-"}</td><td><b>${f1(c.backfat)}</b></td><td>${f1(c.ribeye)}</td><td>${f1(c.weight)}</td></tr>`).join("")}</tbody></table>` : "";
+  return `<div class="ins">${legend}${yieldChart(yc)}<h4>육량등급별 평균</h4>${table}<p class="read">${read}</p>${list}
+    <p class="note">육량등급은 등지방, 등심단면적, 도체중으로 계산한 육량지수로 정해집니다. 점이 전국 평균선의 왼쪽 위에 몰려 있는지 보세요.</p></div>`;
 }
 
 // ── 6. 방문용 한 장 요약 ────────────────────────────────────────

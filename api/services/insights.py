@@ -21,7 +21,7 @@ BOTTOM_SHARE = 0.2        # 도체중 하위 20%
 BOTTOM_SHOW = 10          # 하위 개체 표는 최대 10두
 
 SELECT = """
-SELECT animal_no, slaughter_year, carcass_weight, bms, grade_quality, grade_yield, backfat, month_age
+SELECT animal_no, slaughter_year, carcass_weight, bms, grade_quality, grade_yield, backfat, ribeye, month_age
 FROM shipment_records WHERE farm_id = ? AND gender = ?
 """
 
@@ -125,6 +125,38 @@ def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
     return out
 
 
+C_SHOW = 8                # 육량 C등급 소 목록은 최대 8두
+
+
+def _mean(rows, key: str):
+    return round(sum(float(r[key]) for r in rows) / len(rows), 1) if rows else None
+
+
+def yield_cause(rows, nat_backfat: float | None, nat_ribeye: float | None, nat_weight: float | None) -> dict:
+    """육량등급(A~C)의 원인 보기 — 소마다 (등심단면적, 등지방, 도체중, 육량등급) 점과 등급별 평균, C 와 A·B 의 차이, C등급 소 목록.
+    등지방·등심단면적·도체중·육량등급이 모두 있는 소만 쓴다(등외는 육량등급이 없다). SPREAD_MIN 두 미만이면 보지 않는다."""
+    pts = [r for r in rows if r["backfat"] is not None and r["ribeye"] is not None and r["carcass_weight"] is not None and r["grade_yield"] in YIELD]
+    if len(pts) < SPREAD_MIN:
+        return {"has_data": False, "n": len(pts), "min_n": SPREAD_MIN}
+    groups = {g: [r for r in pts if r["grade_yield"] == g] for g in YIELD}
+    rest = groups["A"] + groups["B"]
+    c = groups["C"]
+    diff = None
+    if c and rest:
+        d = lambda k: round(sum(float(r[k]) for r in c) / len(c) - sum(float(r[k]) for r in rest) / len(rest), 1)
+        diff = {"backfat": d("backfat"), "ribeye": d("ribeye"), "weight": d("carcass_weight")}
+    return {
+        "has_data": True, "n": len(pts),
+        "points": [{"grade": r["grade_yield"], "backfat": float(r["backfat"]), "ribeye": float(r["ribeye"]), "weight": float(r["carcass_weight"])} for r in pts],
+        "by_grade": [{"grade": g, "count": len(groups[g]), "backfat": _mean(groups[g], "backfat"), "ribeye": _mean(groups[g], "ribeye"),
+                      "weight": _mean(groups[g], "carcass_weight")} for g in YIELD],
+        "national": {"backfat": nat_backfat, "ribeye": nat_ribeye, "weight": nat_weight},
+        "diff": diff, "c_count": len(c),
+        "c_items": [{"animal_no": r["animal_no"], "year": r["slaughter_year"], "backfat": float(r["backfat"]), "ribeye": float(r["ribeye"]),
+                     "weight": float(r["carcass_weight"])} for r in sorted(c, key=lambda r: -float(r["backfat"]))[:C_SHOW]],
+    }
+
+
 # 한 장 요약 — 규칙으로 문장을 만든다(AI 아님). key: (항목 이름, 단위, 낮을수록 좋은가)
 _METRIC = {
     "carcass_weight": ("도체중", "kg", False), "bms": ("근내지방도", "", False), "ribeye": ("등심단면적", "㎠", False),
@@ -220,6 +252,11 @@ def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: 
     except Exception as e:                       # noqa: BLE001
         log.warning("개체 편차 계산 실패 (%s)", type(e).__name__)
         out["spread"] = {"has_data": False, "n": len(rows), "min_n": SPREAD_MIN}
+    try:
+        out["yield_cause"] = yield_cause(rows, nat_mean(nat.get("등지방"), years), nat_mean(nat.get("단면적"), years), nat_mean(nat.get("도체중"), years))
+    except Exception as e:                       # noqa: BLE001
+        log.warning("육량등급 원인 계산 실패 (%s)", type(e).__name__)
+        out["yield_cause"] = None
     try:
         out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "", low_backfat=low_backfat)
     except Exception as e:                       # noqa: BLE001
