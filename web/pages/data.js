@@ -1,6 +1,6 @@
 // 데이터 관리 · 백업 — 표 미리보기, CSV·DB 파일 내려받기, 신규 농가 등록.
 // 범위는 농가 선택을 따른다 ('전체 농가'면 전부). 열·파일 이름은 기존 앱과 같다.
-import { api, card, esc, flash, num, table } from "../api.js?v=daa76ae5b7";
+import { api, card, esc, flash, num, table } from "../api.js?v=fe5553a854";
 
 const btn = "rounded-xl px-4 py-3 min-h-[48px] text-sm font-semibold disabled:opacity-50";
 const inputCls = "w-full rounded-xl border border-line bg-white px-3 py-2";
