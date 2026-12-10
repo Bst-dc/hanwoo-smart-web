@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=d6ff2863ce";
-import { keep, lineChart } from "../charts.js?v=d6ff2863ce";
-import { renderInput } from "./shipment_input.js?v=d6ff2863ce";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=d6ff2863ce";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "../insights_view.js?v=d6ff2863ce";
+import { api, card, esc, num, table } from "../api.js?v=51afdf0901";
+import { keep, lineChart } from "../charts.js?v=51afdf0901";
+import { renderInput } from "./shipment_input.js?v=51afdf0901";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=51afdf0901";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "../insights_view.js?v=51afdf0901";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
@@ -138,8 +138,12 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
   } else {
     if (!document.getElementById("ins-css")) document.head.insertAdjacentHTML("beforeend", `<style id="ins-css">${INSIGHTS_CSS}</style>`);
     const ins = d.insights;
-    const scope = ins ? `${esc(GENDER_NAME[ins.gender] || ins.gender)} · ${ins.year ? `${ins.year}년` : "전체 누적"} ${num(ins.n)}두 · 전국 ${ins.national_year}년` : "";
-    const grades = gradesHtml(ins?.grades, GENDER_NAME[ins?.gender] || "", ins?.national_year);
+    // 추가 분석은 최근 3년(추이와 같은 해들) — 전국 값은 그 해들의 평균
+    const yrs = ins?.years || [];
+    const span = yrs.length > 1 ? `최근 ${yrs.length}년(${yrs[0]}~${yrs.at(-1)})` : yrs.length ? `${yrs[0]}년` : "전체";
+    const natLabel = yrs.length > 1 ? `${yrs.length}년 평균` : `${yrs[0] ?? ""}년`;
+    const scope = ins ? `${esc(GENDER_NAME[ins.gender] || ins.gender)} · ${span} ${num(ins.n)}두 · 전국은 ${natLabel}` : "";
+    const grades = gradesHtml(ins?.grades, GENDER_NAME[ins?.gender] || "", `전국 ${natLabel}`);
     const spread = spreadHtml(ins?.spread);
     body = `
       ${ins?.summary ? `<h3 class="text-base font-bold mt-5 mb-1">한눈에 보기 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균)</span></h3>

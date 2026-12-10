@@ -1,7 +1,8 @@
 """출하성적 추가 분석 (2026-12): 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 
-자료 범위는 '전국 1:1 비교'와 같다 — 비교 성별(cmp_gender) 한 가지, 비교 연도(cmp_year: 고른 연도, 전체 누적이면 가장 최근 해) 한 해.
-전국 등급 비율도 그 해(national_year) 값이라, 여러 해 누적과 섞지 않는다.
+자료 범위(2026-12-10 사용자 요청으로 바꿈): 비교 성별(cmp_gender) 한 가지, '최근 3년 추이'와 같은 최근 3년의 모든 소.
+한 해만 보면 두수가 적어(예: 6두) 편차·비율이 흔들린다. 전국 값은 해마다 다르므로 그 3년의 단순 평균과 비교한다.
+등급 분포는 3년 합계와 함께 연도별 비율(그 해 전국 비율과 나란히)도 낸다.
 
 운영 자료 검사(2026-12-10, 2,888두)에서 본 것:
 - 육질등급에 'D'(등외)가 있고 그 개체는 육량등급·BMS 가 비어 있다 → 등외 줄로 따로 세고 교차표에서는 뺀다.
@@ -20,14 +21,28 @@ BOTTOM_SHARE = 0.2        # 도체중 하위 20%
 BOTTOM_SHOW = 10          # 하위 개체 표는 최대 10두
 
 SELECT = """
-SELECT animal_no, carcass_weight, bms, grade_quality, grade_yield, backfat, month_age
+SELECT animal_no, slaughter_year, carcass_weight, bms, grade_quality, grade_yield, backfat, month_age
 FROM shipment_records WHERE farm_id = ? AND gender = ?
 """
 
 
-def _rows(conn, farm_id: int, gender: str, year: int | None):
-    sql = SELECT + (" AND slaughter_year = ?" if year else "")
-    return conn.execute(sql, (farm_id, gender, *((year,) if year else ()))).fetchall()
+def _rows(conn, farm_id: int, gender: str, years: list[int] | None):
+    """years 가 비어 있으면 모든 해."""
+    years = list(years or [])
+    sql = SELECT + (f" AND slaughter_year IN ({','.join('?' * len(years))})" if years else "")
+    return conn.execute(sql, (farm_id, gender, *years)).fetchall()
+
+
+def nat_mean(by_year: dict | None, years: list[int], key: str | None = None):
+    """전국 값의 연도 평균. by_year: {연도: 값} 또는 {연도: {key: 값}}. 값이 있는 해만 평균, 하나도 없으면 None."""
+    vals = []
+    for y in years:
+        v = (by_year or {}).get(y)
+        if key is not None:
+            v = (v or {}).get(key)
+        if v is not None:
+            vals.append(float(v))
+    return round(sum(vals) / len(vals), 1) if vals else None
 
 
 def _pct(n: int, total: int) -> float:
@@ -62,10 +77,10 @@ def grades(rows, nat_q: dict | None, nat_y: dict | None) -> dict:
     }
 
 
-def _stat(values: list[float]) -> dict:
+def _stat(values: list[float], years: list) -> dict:
     m = sum(values) / len(values)
     sd = math.sqrt(sum((v - m) ** 2 for v in values) / len(values))
-    return {"values": values, "avg": round(m, 1), "sd": round(sd, 1), "min": min(values), "max": max(values)}
+    return {"values": values, "years": years, "avg": round(m, 1), "sd": round(sd, 1), "min": min(values), "max": max(values)}
 
 
 def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
@@ -74,7 +89,8 @@ def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
     if len(w) < SPREAD_MIN:
         return {"has_data": False, "n": len(w), "min_n": SPREAD_MIN}
     weights = [float(r["carcass_weight"]) for r in w]
-    bms = [float(r["bms"]) for r in rows if r["bms"] is not None]
+    b_rows = [r for r in rows if r["bms"] is not None]
+    bms = [float(r["bms"]) for r in b_rows]
     ordered = sorted(w, key=lambda r: float(r["carcass_weight"]))
     k = max(1, round(len(ordered) * BOTTOM_SHARE))
     rest = [float(r["carcass_weight"]) for r in ordered[k:]]
@@ -82,10 +98,10 @@ def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
     num = lambda v: None if v is None else float(v)
     return {
         "has_data": True, "n": len(w),
-        "weight": {**_stat(weights), "national": nat_weight},
-        "bms": ({**_stat(bms), "national": nat_bms} if len(bms) >= SPREAD_MIN else None),
+        "weight": {**_stat(weights, [r["slaughter_year"] for r in w]), "national": nat_weight},
+        "bms": ({**_stat(bms, [r["slaughter_year"] for r in b_rows]), "national": nat_bms} if len(bms) >= SPREAD_MIN else None),
         "bottom_n": k, "lift": lift,
-        "bottom": [{"animal_no": r["animal_no"], "carcass_weight": num(r["carcass_weight"]), "bms": num(r["bms"]),
+        "bottom": [{"animal_no": r["animal_no"], "year": r["slaughter_year"], "carcass_weight": num(r["carcass_weight"]), "bms": num(r["bms"]),
                     "grade": f'{r["grade_quality"] or ""}{r["grade_yield"] or ""}' or "-", "backfat": num(r["backfat"]),
                     "month_age": num(r["month_age"])} for r in ordered[:min(k, BOTTOM_SHOW)]],
     }
@@ -115,7 +131,7 @@ def _sentence(key: str, diff: float) -> str:
     return f"{name}{_josa(name)} 전국보다 {amount} {word}."
 
 
-def summary(values: dict, national: dict, sp: dict, trend: dict | None) -> dict:
+def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: str = "") -> dict:
     """values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지."""
     good, watch = [], []
     for key, (_, _, lower) in _METRIC.items():
@@ -138,7 +154,7 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None) -> dict:
         elif a > b > c:
             watch.append(f"근내지방도가 3년 연속 내렸습니다 ({a:.1f} → {c:.1f}).")
     if sp.get("has_data") and sp["lift"] >= 5:
-        watch.append(f"도체중 하위 {sp['bottom_n']}두가 농가 평균을 {sp['lift']:.1f} kg 끌어내립니다.")
+        watch.append(f"{span}도체중 하위 {sp['bottom_n']}두가 농가 평균을 {sp['lift']:.1f} kg 끌어내립니다.")
     if not watch:
         watch.append("모든 항목이 전국 평균 이상입니다. 지금 관리를 유지하세요.")
     kpis = []
@@ -152,24 +168,34 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None) -> dict:
     return {"kpis": kpis, "good": good, "watch": watch}
 
 
-def build(conn, farm_id: int, gender: str, year: int | None, nat: dict, nat_year: int, values: dict, national: dict, trend: dict | None) -> dict:
-    """화면·인쇄용 묶음. 한 부분이 실패해도 나머지는 보이게 부분마다 따로 잡는다."""
-    rows = _rows(conn, farm_id, gender, year)
-    out = {"gender": gender, "year": year, "national_year": nat_year, "n": len(rows)}
+def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: dict, national: dict, trend: dict | None) -> dict:
+    """화면·인쇄용 묶음. years: 최근 3년(오름차순). values/national: 전국 1:1 비교(한 해)의 농가값·전국값 — 한 장 요약용.
+    한 부분이 실패해도 나머지는 보이게 부분마다 따로 잡는다."""
+    years = sorted(years or [])
+    rows = _rows(conn, farm_id, gender, years)
+    gq, gy = nat.get("grade_quality") or {}, nat.get("grade_yield") or {}
+    out = {"gender": gender, "years": years, "n": len(rows)}
     try:
-        out["grades"] = grades(rows, (nat.get("grade_quality") or {}).get(nat_year), (nat.get("grade_yield") or {}).get(nat_year))
+        g = grades(rows, {q: nat_mean(gq, years, q) for q in QUALITY + ["1+이상"]}, {y: nat_mean(gy, years, y) for y in YIELD})
+        g["by_year"] = []
+        for y in years:
+            ry = [r for r in rows if r["slaughter_year"] == y]
+            gy_ = grades(ry, gq.get(y), gy.get(y))
+            g["by_year"].append({"year": y, "n": gy_["n"], "quality": [{"grade": q["grade"], "rate": q["rate"], "national": q["national"]} for q in gy_["quality"]],
+                                 "q1plus": gy_["q1plus"], "nat_q1plus": gy_["nat_q1plus"]})
+        out["grades"] = g
     except Exception as e:                       # noqa: BLE001
         log.warning("등급 분포 계산 실패 (%s)", type(e).__name__)
         out["grades"] = None
     try:
-        out["spread"] = spread(rows, national.get("carcass_weight"), national.get("bms"))
+        out["spread"] = spread(rows, nat_mean(nat.get("도체중"), years), nat_mean(nat.get("BMS"), years))
     except Exception as e:                       # noqa: BLE001
         log.warning("개체 편차 계산 실패 (%s)", type(e).__name__)
         out["spread"] = {"has_data": False, "n": len(rows), "min_n": SPREAD_MIN}
     try:
-        out["summary"] = summary(values, national, out["spread"], trend)
+        out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "")
     except Exception as e:                       # noqa: BLE001
         log.warning("한 장 요약 계산 실패 (%s)", type(e).__name__)
         out["summary"] = None
-    log.info("추가 분석: 농가 %s · %s · %s · %d두", farm_id, gender, year or "전체", len(rows))
+    log.info("추가 분석: 농가 %s · %s · %s · %d두", farm_id, gender, years, len(rows))
     return out

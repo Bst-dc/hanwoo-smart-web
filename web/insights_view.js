@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=d6ff2863ce";
+import { esc } from "./api.js?v=51afdf0901";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -42,7 +42,7 @@ export const INSIGHTS_CSS = `
 `;
 
 // ── 2. 등급 분포 ───────────────────────────────────────────────
-export function gradesHtml(g, gName, natYear) {
+export function gradesHtml(g, gName, natLabel) {
   if (!g || !g.n) return "";
   const max = Math.max(1, ...g.quality.map((q) => Math.max(q.rate, q.national ?? 0)));
   const bar = (rate, color) => `<i style="width:${(rate / max) * 100}%;background:${color}"></i>`;
@@ -60,17 +60,35 @@ export function gradesHtml(g, gName, natYear) {
     + `육량 C는 <b>${f1(c.rate)}%</b>${c.national === null || c.national === undefined ? "" : `(전국 ${f1(c.national)}%)`}입니다.`
     + (c.national !== null && c.national !== undefined && c.rate > c.national && g.q1plus >= (g.nat_q1plus ?? 0) ? " 육질은 좋은데 육량 C가 많으면 비육 후기 등지방 관리를 봐야 합니다." : "");
   return `<div class="ins">
-    <div class="cols"><div><h4>육질등급 비율 <small>(${esc(gName)} ${g.n}두 · 전국 ${natYear}년)</small></h4>
+    <div class="cols"><div><h4>육질등급 비율 <small>(${esc(gName)} ${g.n}두 · ${esc(natLabel)})</small></h4>
       <div class="legend"><span><i class="sw" style="background:${FARM}"></i>농가</span><span><i class="sw" style="background:#d1d5db"></i>전국</span></div>
       <table class="hbar">${rows}</table></div>
     <div><h4>육질 × 육량 교차표 <small>(두수, 진할수록 많음)</small></h4>${cross}</div></div>
-    <p class="note">${read}${g.other ? ` 등외·등급 없음 ${g.other}두는 비율에는 넣고 교차표에서는 뺐습니다.` : ""}</p></div>`;
+    <p class="note">${read}${g.other ? ` 등외·등급 없음 ${g.other}두는 비율에는 넣고 교차표에서는 뺐습니다.` : ""}</p>
+    ${byYear(g.by_year)}</div>`;
+}
+
+// 연도별 육질등급 비율 — 농가 % 굵게, 아래 작은 글자로 그 해 전국 %
+function byYear(list) {
+  if (!list || list.length < 2) return "";
+  const pc = (v) => (v === null || v === undefined ? "-" : `${f1(v)}%`);
+  const rows = list.map((y) => `<tr><th scope="row">${y.year}년 <small style="color:#6b7280;font-weight:400">${y.n}두</small></th>
+      ${y.quality.map((q) => `<td>${y.n ? `<b>${pc(q.rate)}</b>` : "-"}<br><small style="color:#6b7280">${pc(q.national)}</small></td>`).join("")}
+      <td>${y.n ? `<b>${pc(y.q1plus)}</b>` : "-"}<br><small style="color:#6b7280">${pc(y.nat_q1plus)}</small></td></tr>`).join("");
+  return `<h4 style="margin-top:14px">연도별 육질등급 비율 <small>(굵은 글자 농가 · 아래 작은 글자 그 해 전국)</small></h4>
+    <table><thead><tr><th scope="col">연도</th>${list[0].quality.map((q) => `<th scope="col">${esc(q.grade)}</th>`).join("")}<th scope="col">1+ 이상</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 // ── 3. 개체 편차 ───────────────────────────────────────────────
 function niceStep(range) {
   const raw = range / 5, p = 10 ** Math.floor(Math.log10(raw)), n = raw / p;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+}
+// 연도 색: 같은 남색의 진하기만 바꾼다(옅을수록 오래된 해). 3년을 넘으면 오래된 해는 가장 옅은 색.
+const YEAR_SHADES = ["#9db0e6", "#5a78d1", FARM];
+function yearColor(years) {
+  const uniq = [...new Set(years)].sort();
+  return (y) => YEAR_SHADES[Math.max(0, YEAR_SHADES.length - (uniq.length - uniq.indexOf(y)))];
 }
 function strip(s, label, integer) {
   const vals = s.values, all = [...vals, ...(s.national === null || s.national === undefined ? [] : [s.national])];
@@ -82,7 +100,8 @@ function strip(s, label, integer) {
   let g = "";
   for (let t = lo; t <= hi + 1e-9; t += step) g += `<line x1="${x(t)}" y1="20" x2="${x(t)}" y2="92" stroke="#eceef1"/><text x="${x(t)}" y="108" font-size="11" fill="#6b7280" text-anchor="middle">${+t.toFixed(1)}</text>`;
   // 점이 겹치지 않게 세로로 흩뜨린다 (값 순서대로 고정 — 다시 그려도 같은 자리)
-  vals.forEach((v, i) => { g += `<circle cx="${x(v).toFixed(1)}" cy="${(40 + ((i * 0.618034) % 1) * 38).toFixed(1)}" r="4.5" fill="${FARM}" fill-opacity="0.5" stroke="#fff" stroke-width="1"/>`; });
+  const color = yearColor(s.years || []);
+  vals.forEach((v, i) => { g += `<circle cx="${x(v).toFixed(1)}" cy="${(40 + ((i * 0.618034) % 1) * 38).toFixed(1)}" r="4.5" fill="${s.years ? color(s.years[i]) : FARM}" fill-opacity="0.85" stroke="#fff" stroke-width="1"/>`; });
   const nx = s.national === null || s.national === undefined ? null : x(s.national), mx = x(s.avg);
   if (nx !== null) g += `<line x1="${nx}" y1="22" x2="${nx}" y2="92" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/><text x="${nx}" y="15" font-size="11" fill="#4b5563" text-anchor="middle">전국 ${f1(s.national)}</text>`;
   const below = nx !== null && Math.abs(mx - nx) < 60;
@@ -94,10 +113,10 @@ export function spreadHtml(sp) {
   if (!sp) return "";
   if (!sp.has_data) return `<div class="ins"><p class="note">출하 두수가 ${sp.n}두라 편차를 보지 않습니다 (${sp.min_n}두 이상일 때 계산).</p></div>`;
   const line = (label, s) => (s ? `<tr><th scope="row">${label}</th><td>${f1(s.avg)}</td><td>±${f1(s.sd)}</td><td>${f1(s.min)}</td><td>${f1(s.max)}</td></tr>` : "");
-  const bottom = `<table><thead><tr><th scope="col">이력번호</th><th scope="col">도체중 (kg)</th><th scope="col">BMS</th><th scope="col">등급</th><th scope="col">등지방 (mm)</th><th scope="col">출하월령</th></tr></thead><tbody>
-    ${sp.bottom.map((b) => `<tr><td>${esc(b.animal_no)}</td><td><b>${f1(b.carcass_weight)}</b></td><td>${b.bms ?? "-"}</td><td>${esc(b.grade)}</td><td>${f1(b.backfat)}</td><td>${f1(b.month_age)}</td></tr>`).join("")}</tbody></table>`;
+  const bottom = `<table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">도체중 (kg)</th><th scope="col">BMS</th><th scope="col">등급</th><th scope="col">등지방 (mm)</th><th scope="col">출하월령</th></tr></thead><tbody>
+    ${sp.bottom.map((b) => `<tr><td>${esc(b.animal_no)}</td><td>${b.year ?? "-"}</td><td><b>${f1(b.carcass_weight)}</b></td><td>${b.bms ?? "-"}</td><td>${esc(b.grade)}</td><td>${f1(b.backfat)}</td><td>${f1(b.month_age)}</td></tr>`).join("")}</tbody></table>`;
   return `<div class="ins">
-    <div class="legend"><span><i class="sw" style="background:${FARM};opacity:.55;border-radius:50%"></i>개체 (점 하나가 한 마리)</span>
+    <div class="legend"><span>점 하나가 한 마리:</span>${[...new Set(sp.weight.years || [])].sort().map((y) => `<span><i class="sw" style="background:${yearColor(sp.weight.years)(y)};border-radius:50%"></i>${y}년</span>`).join("")}
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#111827" stroke-width="2"/></svg>농가 평균</span>
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/></svg>전국 평균</span></div>
     <h4>도체중 <small>(kg · ${sp.n}두)</small></h4>${strip(sp.weight, "도체중", false)}

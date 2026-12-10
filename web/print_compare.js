@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=d6ff2863ce";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "./insights_view.js?v=d6ff2863ce";
+import { esc, num } from "./api.js?v=51afdf0901";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "./insights_view.js?v=51afdf0901";
 
 const CSS = `
 @page { size: A4; margin: 14mm; }
@@ -145,12 +145,17 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   const today = new Date().toLocaleDateString("ko-KR");
   // 추가 분석(2026-12): 한 장 요약은 1쪽 맨 위, 등급 분포·개체 편차는 차트 다음 쪽.
   const ins = d.insights;
-  const scope = ins ? `${esc(GN[ins.gender] || ins.gender)} · ${ins.year ? `${ins.year}년` : "전체 누적"} ${num(ins.n)}두 · 전국 ${ins.national_year}년` : "";
+  // 추가 분석은 최근 3년(추이와 같은 해들) — 전국 값은 그 해들의 평균
+  const yrs = ins?.years || [];
+  const span = yrs.length > 1 ? `최근 ${yrs.length}년(${yrs[0]}~${yrs.at(-1)})` : yrs.length ? `${yrs[0]}년` : "전체";
+  const natLabel = yrs.length > 1 ? `${yrs.length}년 평균` : `${yrs[0] ?? ""}년`;
+  const scope = ins ? `${esc(GN[ins.gender] || ins.gender)} · ${span} ${num(ins.n)}두 · 전국은 ${natLabel}` : "";
   const summary = ins?.summary ? `<h2>한눈에 보기 <span class="note">(${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균)</span></h2>${summaryHtml(ins.summary, { editable: true })}` : "";
-  const grades = gradesHtml(ins?.grades, GN[ins?.gender] || "", ins?.national_year);
+  const grades = gradesHtml(ins?.grades, GN[ins?.gender] || "", `전국 ${natLabel}`);
   const spread = spreadHtml(ins?.spread);
-  const extra = grades || spread ? `<div class="page2">${grades ? `<h2>등급 분포 <span class="note">(${scope})</span></h2>${grades}` : ""}
-${spread ? `<h2>개체 편차 — 얼마나 고르게 키웠나 <span class="note">(${scope})</span></h2>${spread}` : ""}</div>` : "";
+  // 3년치라 한 쪽에 다 들어가지 않는다 — 등급 분포와 개체 편차를 각각 새 쪽에서 시작
+  const extra = (grades ? `<div class="page2"><h2>등급 분포 <span class="note">(${scope})</span></h2>${grades}</div>` : "")
+    + (spread ? `<div class="page2"><h2>개체 편차 — 얼마나 고르게 키웠나 <span class="note">(${scope})</span></h2>${spread}</div>` : "");
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(f.name)} 전국 1:1 비교표</title><style>${CSS}${INSIGHTS_CSS}</style></head><body>
 <div class="bar"><button onclick="window.print()">인쇄 (A4)</button><label>글자 크기 <select onchange="document.documentElement.style.setProperty('--fs', this.value)"><option value="12px">작게</option><option value="14px" selected>보통</option><option value="16px">크게</option><option value="18px">아주 크게</option></select></label><span>인쇄 창에서 'PDF로 저장'을 고르면 파일로도 받을 수 있습니다.</span></div>

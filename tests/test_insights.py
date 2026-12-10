@@ -34,7 +34,7 @@ def _conn(cows=COWS):
 
 class GradesTest(unittest.TestCase):
     def test_counts_rates_and_cross_table(self):
-        rows = insights._rows(_conn(), 1, "암", 2025)
+        rows = insights._rows(_conn(), 1, "암", [2025])
         g = insights.grades(rows, {"1++": 15.4, "1+": 21.5, "1": 27.4, "2": 23.7, "3": 12.0, "1+이상": 36.9}, {"A": 29.1, "B": 51.3, "C": 19.2})
         self.assertEqual((g["n"], g["other"]), (6, 1))                    # 등외(D) 1두는 따로
         self.assertEqual([(q["grade"], q["count"], q["rate"]) for q in g["quality"]],
@@ -51,7 +51,7 @@ class GradesTest(unittest.TestCase):
 
 class SpreadTest(unittest.TestCase):
     def test_bottom_20_percent_and_lift(self):
-        sp = insights.spread(insights._rows(_conn(), 1, "암", 2025), 377.3, 4.7)
+        sp = insights.spread(insights._rows(_conn(), 1, "암", [2025]), 377.3, 4.7)
         self.assertTrue(sp["has_data"])
         w = sp["weight"]
         # 평균 2310/6 = 385.0, 표준편차 sqrt(12550/6) = 45.7
@@ -63,7 +63,7 @@ class SpreadTest(unittest.TestCase):
         self.assertEqual(sp["bottom"][0]["grade"], "3C")
 
     def test_too_few_heads(self):
-        sp = insights.spread(insights._rows(_conn(COWS[:4]), 1, "암", 2025), 377.3, 4.7)
+        sp = insights.spread(insights._rows(_conn(COWS[:4]), 1, "암", [2025]), 377.3, 4.7)
         self.assertEqual((sp["has_data"], sp["n"], sp["min_n"]), (False, 4, 5))
 
 
@@ -98,19 +98,30 @@ class AttachedToShipmentsTest(unittest.TestCase):
         national_stats._cache.update(at=0.0, stats=None, source=None)
         d = shipments.build(_conn(), 1, None, "암")
         ins = d["insights"]
-        self.assertEqual((ins["gender"], ins["n"], ins["national_year"]), ("암", 6, 2025))
+        self.assertEqual((ins["gender"], ins["n"], ins["years"]), ("암", 6, [2025]))
         self.assertEqual(ins["grades"]["nat_q1plus"], 36.9)
+        self.assertEqual(ins["grades"]["by_year"][0]["year"], 2025)
         self.assertTrue(ins["spread"]["has_data"])
         self.assertEqual(len(ins["summary"]["kpis"]), 4)
 
-    def test_all_years_uses_the_comparison_year_only(self):
-        # 전체 누적을 골라도 전국 비교처럼 가장 최근 해(2025)만 — 2024 소는 등급 분포·편차에 섞이지 않는다
+    def test_uses_recent_three_years_and_national_mean(self):
+        # 2024 소 1두를 더하면 최근 3년(2024·2025) 7두로 본다. 전국 값은 두 해의 평균.
         conn = _conn()
         conn.execute("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year, carcass_weight, bms,
             grade_quality, grade_yield) VALUES (1, 'old', '암', '2024-05-01', 2024, 250, 2, '2', 'C')""")
         ins = shipments.build(conn, 1, None, "암")["insights"]
-        self.assertEqual((ins["year"], ins["n"], ins["grades"]["quality"][3]["count"]), (2025, 6, 0))
+        self.assertEqual((ins["years"], ins["n"], ins["grades"]["quality"][3]["count"]), ([2024, 2025], 7, 1))
+        # 암소 전국 1+이상: 2024 35.4, 2025 36.9 → 36.15 → 36.1 (반올림은 파이썬 round) / 도체중 371.0·377.3 → 374.2
+        self.assertEqual(ins["grades"]["nat_q1plus"], round((35.4 + 36.9) / 2, 1))
+        self.assertEqual(ins["spread"]["weight"]["national"], round((371.0 + 377.3) / 2, 1))
+        by = {b["year"]: b for b in ins["grades"]["by_year"]}
+        self.assertEqual((by[2024]["n"], by[2024]["quality"][3]["rate"], by[2024]["nat_q1plus"]), (1, 100.0, 35.4))
+        self.assertEqual(ins["spread"]["bottom"][0]["year"], 2024)
+        self.assertIn("최근 2년 도체중 하위", " ".join(ins["summary"]["watch"]))
 
+    def test_nat_mean_skips_missing_years(self):
+        self.assertEqual(insights.nat_mean({2024: {"C": 19.6}, 2026: {}}, [2024, 2025, 2026], "C"), 19.6)
+        self.assertIsNone(insights.nat_mean({}, [2024], "C"))
 
 if __name__ == "__main__":
     unittest.main()

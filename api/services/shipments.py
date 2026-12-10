@@ -227,8 +227,8 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
 
     # 등급 분포·개체 편차·한 장 요약 (2026-12). 실패해도 위 비교 화면은 그대로 보인다.
     try:
-        # 범위는 전국 1:1 비교와 같게(비교 성별 · 비교 연도 한 해) — 전국 등급 비율도 그 해 값이라 누적과 섞지 않는다
-        out["insights"] = insights.build(conn, farm_id, cmp_gender, cmp_year, nat, cy, s, n,
+        # 범위는 '최근 3년 추이'와 같은 해들(비교 성별). 전국 값은 그 해들의 평균 — insights.py 머리말 참고
+        out["insights"] = insights.build(conn, farm_id, cmp_gender, recent, nat, s, n,
                                          {k: v["farm"] for k, v in out["trend"]["series"].items()})
     except Exception as e:                       # noqa: BLE001
         log.warning("추가 분석 실패 (%s)", type(e).__name__)
