@@ -1,6 +1,6 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=daa76ae5b7";
+import { esc, num } from "./api.js?v=1285c2ecc3";
 
 const CSS = `
 @page { size: A4; margin: 14mm; }
@@ -137,10 +137,7 @@ function chartsBlock(t) {
 /** d: /api/farms/{id}/shipments 응답, ctx: { gName, yearCaption } */
 export function compareSheetHtml(d, { gName, yearCaption }) {
   const f = d.farm;
-  const p = d.profit;
-  const profit = p?.available
-    ? `<p>두당(전국 평균 대비) <b class="${p.total < 0 ? "neg" : ""}">${p.per_head >= 0 ? "+" : ""}${num(p.per_head)}원</b> · 총 출하 ${num(d.total_count)}두 기준 <b class="${p.total < 0 ? "neg" : ""}">${p.total >= 0 ? "+" : ""}${num(p.total)}원</b></p>
-       <p class="note">음성공판장 기준 도체중 격차 × kg당 21,000원으로 계산한 추정치입니다.</p>` : "";
+  // 추정 수익성은 인쇄본에서 뺐다(2026-12-10 사용자 요청). 화면에는 그대로 있다.
   const ch = chartsBlock(d.trend);
   const today = new Date().toLocaleDateString("ko-KR");
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -151,7 +148,6 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
 <div class="meta"><b>${esc(f.name)}</b> (조합원번호 ${esc(f.code || "미등록")}, ${esc(f.region || "지역 미입력")}) · 출력일 ${esc(today)}</div>
 <div class="meta">${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균 · 총 ${num(d.total_count)}두</div>
 <h2>전국 1:1 비교 <span class="note">(${esc(gName)} 기준 · ${esc(yearCaption)} · 전국 ${esc(d.national_year)}년 평균)</span></h2>${compareTable(d.comparison)}
-${profit ? `<h2>추정 수익성</h2>${profit}` : ""}
 <h2>최근 ${d.trend.years.length}년 전국 1:1 종합 비교표 (${d.trend.years[0]}~${d.trend.years.at(-1)}년) <span class="note">(${esc(gName)} 기준 · 연도별 각각 계산 · 전국 평균도 해당 연도)</span></h2>${trendTable(d.trend)}
 ${ch.html ? `<div class="page2"><h2>성적 변화 추이 (농가 vs 전국) <span class="note">(${esc(gName)} 기준)</span></h2>${ch.html}</div>` : ""}
 <p class="note">대구축협 한우 스마트 컨설팅 · 전국 평균은 축평원/KOSIS 자료 기준</p>

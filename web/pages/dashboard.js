@@ -1,7 +1,7 @@
 // 종합 현황 대시보드 — KPI 카드, 누락 농가 명단, 연도별 추이 차트·집계표, 거세우 vs 암소 비교.
 // 값은 서버(/api/dashboard)가 기존 앱과 같은 공식으로 계산해 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=daa76ae5b7";
-import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=daa76ae5b7";
+import { api, card, esc, num, table } from "../api.js?v=1285c2ecc3";
+import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=1285c2ecc3";
 
 
 // 요약 숫자: 칸마다 카드를 따로 두지 않고, 한 상자를 선으로 나눈 한 줄로 (시험농장 DESIGN.md 2절)
