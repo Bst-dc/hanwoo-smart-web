@@ -129,6 +129,67 @@ class YieldCauseTest(unittest.TestCase):
         self.assertEqual(ins["yield_cause"]["national"]["ribeye"], 88.8)       # 전국 암소 2025 단면적(기본값)
 
 
+class FactorSplitTest(unittest.TestCase):
+    """육량지수 식(농식품부 2019.12.1)과 요인 분해. 손으로 계산할 수 있는 경우로 확인한다."""
+
+    def test_index_matches_hand_calculation(self):
+        # 암 등지방 10, 등심 90, 도체중 400 → [6.90137 - 9.446 + 28.6245 + 219.808] / 400 * 100 = 61.47...
+        self.assertAlmostEqual(insights.yield_index("암", 10.0, 90.0, 400.0), (6.90137 - 9.446 + 28.6245 + 219.808) / 4.0, places=6)
+        self.assertIsNone(insights.yield_index("수", 10.0, 90.0, 400.0))            # 식이 없는 성별
+        self.assertIsNone(insights.yield_index("암", 10.0, 90.0, 0))
+
+    def test_only_backfat_differs_gives_all_to_backfat(self):
+        # 등지방만 1 mm 다르면 지수는 −100×a/도체중 = −100×0.9446/400 만큼, 나머지 요인은 0
+        f = insights.factor_split("암", (10.0, 90.0, 400.0), (11.0, 90.0, 400.0))
+        by = {p["key"]: p["points"] for p in f["parts"]}
+        self.assertEqual(by["backfat"], round(-100 * 0.9446 / 400, 2))               # −0.24
+        self.assertEqual((by["ribeye"], by["weight"]), (0.0, 0.0))
+        self.assertEqual(f["diff"], by["backfat"])
+
+    def test_only_ribeye_and_only_weight(self):
+        f = insights.factor_split("거세", (10.0, 90.0, 450.0), (10.0, 100.0, 450.0))
+        self.assertEqual({p["key"]: p["points"] for p in f["parts"]}["ribeye"], round(100 * 0.28293 * 10 / 450, 2))    # +0.63
+        g = insights.factor_split("거세", (10.0, 90.0, 450.0), (10.0, 90.0, 500.0))
+        self.assertEqual({p["key"]: p["points"] for p in g["parts"]}["weight"], g["diff"])
+
+    def test_parts_add_up_to_the_difference(self):
+        # 셋이 같이 움직여도 세 몫의 합이 총 차이와 같다(겹친 몫이 남지 않는다)
+        ab, c = (10.777, 89.710, 365.041), (21.465, 89.549, 407.986)
+        f = insights.factor_split("암", ab, c)
+        total = insights.yield_index("암", *c) - insights.yield_index("암", *ab)
+        self.assertAlmostEqual(sum(p["points"] for p in f["parts"]), total, delta=0.02)      # 각 몫을 소수 둘째 자리로 반올림한 오차
+        self.assertEqual((f["threshold_a"], f["threshold_b"]), (61.83, 59.70))
+        by = {p["key"]: p["points"] for p in f["parts"]}
+        self.assertLess(by["backfat"], -2.0)                  # 등지방이 가장 큰 몫
+        self.assertLess(abs(by["ribeye"]), 0.05)              # 등심은 거의 그대로
+
+    def test_yield_cause_has_a_to_b_and_b_to_c_steps(self):
+        cows = YieldCauseTest.COWS
+        yc = insights.yield_cause(insights._rows(_conn_yield(cows), 1, "암", [2025]), 13.1, 96.3, 380.5, "암")
+        f = yc["factors"]
+        self.assertEqual((f["gender"], f["threshold_a"], f["threshold_b"]), ("암", 61.83, 59.70))
+        self.assertEqual([(s["from_grade"], s["to_grade"], s["from_count"], s["to_count"]) for s in f["steps"]], [("A", "B", 2, 2), ("B", "C", 2, 2)])
+        # 등급별 평균: A (8.5, 99.0, 355.0) · B (12.5, 91.0, 390.0) · C (17.0, 85.0, 415.0) 의 지수를 식으로 직접 계산
+        k, a, b, c = 6.90137, 0.9446, 0.31805, 0.54952
+        want = lambda bf, rib, w: (k - a * bf + b * rib + c * w) / w * 100
+        ab, bc = f["steps"]
+        self.assertAlmostEqual(ab["ab_index"], want(8.5, 99.0, 355.0), places=2)
+        self.assertAlmostEqual(ab["c_index"], want(12.5, 91.0, 390.0), places=2)
+        self.assertAlmostEqual(bc["ab_index"], want(12.5, 91.0, 390.0), places=2)
+        self.assertAlmostEqual(bc["c_index"], want(17.0, 85.0, 415.0), places=2)
+        self.assertAlmostEqual(sum(p["points"] for p in bc["parts"]), bc["diff"], delta=0.02)
+
+    def test_steps_only_where_both_grades_exist_and_formula_exists(self):
+        cows = YieldCauseTest.COWS
+        rows = insights._rows(_conn_yield(cows), 1, "암", [2025])
+        self.assertIsNone(insights.yield_cause(rows, None, None, None, "수")["factors"])         # 식이 없는 성별
+        self.assertIsNone(insights.yield_cause(rows, None, None, None)["factors"])               # 성별을 안 줌
+        no_c = insights._rows(_conn_yield(cows[:4] + [("b3", 390, "1", "B", 11.0, 93.0)]), 1, "암", [2025])
+        self.assertEqual([(s["from_grade"], s["to_grade"]) for s in insights.yield_cause(no_c, None, None, None, "암")["factors"]["steps"]], [("A", "B")])
+        no_a = insights._rows(_conn_yield(cows[2:6] + [("c3", 400, "1", "C", 15.0, 88.0)]), 1, "암", [2025])
+        self.assertEqual([(s["from_grade"], s["to_grade"]) for s in insights.yield_cause(no_a, None, None, None, "암")["factors"]["steps"]], [("B", "C")])
+
+
 class SummaryTest(unittest.TestCase):
     VALUES = {"carcass_weight": 385.0, "bms": 5.8, "ribeye": 90.0, "backfat": 12.0, "q1plus": 50.0, "c_grade": 16.7, "month_age": 60.0}
     NAT = {"carcass_weight": 377.3, "bms": 4.7, "ribeye": 88.8, "backfat": 12.9, "q1plus": 36.9, "c_grade": 19.2, "month_age": 53.2}

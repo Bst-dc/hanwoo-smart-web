@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=b3c82433b5";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=b3c82433b5";
+import { esc, num } from "./api.js?v=ff6ebb2c5c";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=ff6ebb2c5c";
 
 const CSS = `
 /* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.
@@ -211,7 +211,7 @@ const DOC_INS_CSS = `
 .ins thead th { background: #e6e6e6 !important; color: #111; }
 .ins h4 { font-size: calc(var(--fs, 16px) - 1px); }
 .ins h4 small, .ins .note { color: #444; }
-@media print { .ins { line-height: 1.35; } .ins svg[role="img"] { max-width: 600px; } }   /* 개체별 편차가 한 쪽에 들어가게 */
+@media print { .ins { line-height: 1.35; } .ins svg[role="img"] { max-width: 600px; } .ins .read { display: none; } }   /* 개체별 편차·육량 원인이 한 쪽에 들어가게. 육량 원인은 위 결론 상자와 평균표가 같은 내용을 말해 한 줄 설명은 뺀다 */
 `;
 
 export function openCompareSheet(html) {

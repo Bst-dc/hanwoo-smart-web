@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=b3c82433b5";
+import { esc } from "./api.js?v=ff6ebb2c5c";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -14,7 +14,8 @@ export const INSIGHTS_CSS = `
 .ins thead th { background: #eef6f0; color: #14532d; font-weight: 700; word-break: keep-all; }
 .ins tbody th { text-align: left; font-weight: 600; background: none !important; color: inherit; }
 .ins thead th { background: #eef6f0 !important; }
-.ins .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.ins .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
+.ins .cols > div { min-width: 0; }
 .ins h4 { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 .ins h4 small { color: #6b7280; font-weight: 400; }
 .ins .note { color: #6b7280; font-size: 12px; margin: 8px 0 0; }
@@ -29,6 +30,9 @@ export const INSIGHTS_CSS = `
 .ins svg[role="img"] { display: block; max-width: 720px; }   /* 넓은 화면에서 점그래프 글자가 커지지 않게 */
 .ins .data { border-top: 2.5px solid #111; border-bottom: 2.5px solid #111; }
 .ins .read { margin: 6px 0 0; }
+.ins .why { border: 2px solid #111; background: #f4f4f4; padding: 8px 12px; margin: 4px 0 6px; line-height: 1.55; }
+.ins .why span { display: block; }
+.ins .why b.wt { display: block; margin-bottom: 2px; }
 .ins .good { color: #15803d; font-weight: 700; } .ins .bad { color: #b91c1c; font-weight: 700; }
 .ins .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
 .ins .kpi { border-top: 2px solid ${FARM}; padding-top: 6px; }
@@ -40,7 +44,7 @@ export const INSIGHTS_CSS = `
 .ins .two ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; } .ins .two li { margin: 3px 0; }
 .ins [contenteditable]:focus { outline: 2px solid #facc15; }
 @media (max-width: 640px) { .ins .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media print { .ins .cols, .ins .two { grid-template-columns: 1fr 1fr; } .ins [contenteditable] { outline: none; } .ins th, .ins td { padding: 2px 4px; } .ins h4 { margin-bottom: 3px; } }
+@media print { .ins .cols, .ins .two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ins .yc svg { max-width: 370px; } .ins [contenteditable] { outline: none; } .ins th, .ins td { padding: 2px 4px; } .ins h4 { margin-bottom: 3px; } }
 `;
 
 // ── 2. 등급 분포 ───────────────────────────────────────────────
@@ -170,6 +174,44 @@ function yieldChart(yc) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="등심단면적과 등지방두께 산점도. 육량 C등급 ${yc.c_count}두">${g}</svg>`;
 }
 
+// 육량등급이 갈리는 이유 — A에서 B로 떨어지는 이유, B에서 C로 떨어지는 이유를 각각 등지방·등심·도체중 몫(지수 몇 점)으로 보여 준다.
+// 막대가 왼쪽 = 육량지수를 깎은 몫, 오른쪽 = 올린 몫. 가장 크게 깎은 요인은 이름을 굵게.
+const sgn2 = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(2)}`;
+const iga = (word) => { const c = word.charCodeAt(word.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? "이" : "가"; };
+const worstPart = (st) => st.parts.reduce((a, b) => (b.points < a.points ? b : a));
+const shareOf = (st) => { const w = worstPart(st); return st.diff < 0 && w.points < 0 ? Math.round((w.points / st.diff) * 100) : null; };
+
+function stepBars(st) {
+  const W = 330, L = 104, R = 62, rowH = 38, top = 6, cx = L + (W - L - R) / 2, half = (W - L - R) / 2 - 4;
+  const H = top + rowH * st.parts.length + 4, max = Math.max(0.5, ...st.parts.map((p) => Math.abs(p.points))), worst = worstPart(st);
+  let g = `<line x1="${cx}" y1="${top}" x2="${cx}" y2="${top + rowH * st.parts.length}" stroke="#333" stroke-width="1.5"/>`;
+  st.parts.forEach((p, i) => {
+    const y = top + i * rowH, w = (Math.abs(p.points) / max) * half, x = p.points < 0 ? cx - w : cx, bold = p === worst && p.points < -0.05;
+    g += `<text x="0" y="${y + 15}" font-size="14" font-weight="${bold ? 700 : 400}" fill="#111">${p.label}</text>`
+      + `<text x="0" y="${y + 31}" font-size="11.5" fill="#444">${f1(p.from)} → ${f1(p.to)} ${p.unit}</text>`
+      + `<rect x="${x.toFixed(1)}" y="${y + 8}" width="${Math.max(w, 1).toFixed(1)}" height="20" fill="${p.points < 0 ? "#374151" : "#9ca3af"}"/>`
+      + `<text x="${W - 6}" y="${y + 23}" font-size="14" font-weight="700" text-anchor="end" fill="#111">${sgn2(p.points)}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${st.from_grade}에서 ${st.to_grade}로 육량지수 ${sgn2(st.diff)}점: 등지방 ${sgn2(st.parts[0].points)}, 등심 ${sgn2(st.parts[1].points)}, 도체중 ${sgn2(st.parts[2].points)}">${g}</svg>`;
+}
+
+function factorsHtml(f) {
+  if (!f || !f.steps.length) return "";
+  const lines = f.steps.map((st) => {
+    const w = worstPart(st), share = shareOf(st);
+    return st.diff < 0
+      ? `<span><b>${st.from_grade} → ${st.to_grade}</b> 가장 큰 이유는 <b>${w.label}</b>${share !== null && share > 0 && share <= 100 ? ` (내려간 ${f1(Math.abs(st.diff))}점의 약 ${share}%)` : ""}</span>`
+      : `<span><b>${st.from_grade} → ${st.to_grade}</b> 에서는 육량지수가 내려가지 않았습니다</span>`;
+  }).join("");
+  const cols = f.steps.map((st) => {
+    const small = Math.min(st.from_count, st.to_count) < 3 ? ' <small>(두수가 적어 참고)</small>' : "";
+    return `<div><h4>${st.from_grade}(${st.from_count}두) → ${st.to_grade}(${st.to_count}두) <small>지수 ${f1(st.ab_index)} → ${f1(st.c_index)} (${sgn2(st.diff)}점)</small>${small}</h4>${stepBars(st)}</div>`;
+  }).join("");
+  return `<div class="why"><b class="wt">육량등급이 갈리는 이유</b>${lines}</div>
+    <div class="cols" style="margin-top:8px">${cols}</div>
+    <p class="note">막대 숫자 = 육량지수가 오르내린 점수. 등지방·도체중은 클수록 지수를 내리고, 등심은 클수록 올립니다. 기준 A ${f1(f.threshold_a)}·B ${f1(f.threshold_b)} (한우 ${esc(f.gender)}, 2019.12.1 시행). 실제 등급은 이력제 판정이 정답이고 아주 가벼운 소는 식과 어긋날 수 있습니다.</p>`;
+}
+
 export function yieldCauseHtml(yc) {
   if (!yc) return "";
   if (!yc.has_data) return `<div class="ins"><p class="note">육량등급·등지방·등심단면적이 모두 있는 소가 ${yc.n}두라 보지 않습니다 (${yc.min_n}두 이상일 때 계산).</p></div>`;
@@ -189,8 +231,7 @@ export function yieldCauseHtml(yc) {
   const list = yc.c_items.length ? `<h4 style="margin-top:12px">육량 C등급 소 <small>(등지방이 두꺼운 순, ${yc.c_count}두 중 ${yc.c_items.length}두)</small></h4>
     <table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
     ${yc.c_items.map((c) => `<tr><td>${esc(c.animal_no)}</td><td>${c.year ?? "-"}</td><td><b>${f1(c.backfat)}</b></td><td>${f1(c.ribeye)}</td><td>${f1(c.weight)}</td></tr>`).join("")}</tbody></table>` : "";
-  return `<div class="ins">${legend}${yieldChart(yc)}<h4>육량등급별 평균</h4>${table}<p class="read">${read}</p>${list}
-    <p class="note">육량등급은 등지방, 등심단면적, 도체중으로 계산한 육량지수로 정해집니다. 점이 전국 평균선의 왼쪽 위에 몰려 있는지 보세요.</p></div>`;
+  return `<div class="ins">${factorsHtml(yc.factors)}<h4 style="margin-top:12px">소 한 마리씩 보기 <small>(점 하나가 한 마리)</small></h4>${legend}<div class="yc">${yieldChart(yc)}</div><h4>육량등급별 평균</h4>${table}<p class="read">${read}</p>${list}</div>`;
 }
 
 // ── 6. 방문용 한 장 요약 ────────────────────────────────────────
