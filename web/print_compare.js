@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=f78927b79e";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml } from "./insights_view.js?v=f78927b79e";
+import { esc, num } from "./api.js?v=b3c82433b5";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=b3c82433b5";
 
 const CSS = `
 /* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.
@@ -166,7 +166,7 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   // 추정 수익성은 인쇄본에서 뺐다(2026-12-10 사용자 요청). 화면에는 그대로 있다.
   const ch = chartsBlock(d.trend);
   const today = new Date().toLocaleDateString("ko-KR");
-  // 문서 순서: 1 전국 평균과 비교 · 2 잘된 점 · 3 보완할 점 · 4 최근 3년 성적 · 5 연도별 변화(차트) · 6 등급 분포 · 7 개체별 편차
+  // 문서 순서: 1 전국 평균과 비교 · 2 잘된 점 · 3 보완할 점 · 4 최근 3년 성적 · 5 연도별 변화(차트) · 6 등급 분포 · 7 육량등급 원인 · 8 개체별 편차
   const ins = d.insights;
   const yrs = ins?.years || [];        // 등급 분포·개체 편차는 최근 3년(추이와 같은 해들), 전국 값은 그 해들의 평균
   const span = yrs.length > 1 ? `${yrs[0]}~${yrs.at(-1)}년` : yrs.length ? `${yrs[0]}년` : "전체";
@@ -179,6 +179,7 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   const notes = (items) => `<ul class="notes" contenteditable="true">${items.map((t, k) => `<li>${k + 1}) ${esc(t)}</li>`).join("")}</ul>`;
   const grades = gradesHtml(ins?.grades, GN[ins?.gender] || "", `전국 ${natLabel}`);
   const spread = spreadHtml(ins?.spread);
+  const yieldCause = yieldCauseHtml(ins?.yield_cause);
   const trendYears = `${d.trend.years[0]}~${d.trend.years.at(-1)}년`;
   const body = [
     `${h2("전국 평균과 성적 비교", `전국 ${esc(d.national_year)}년 평균`)}${compareTable(d.comparison)}`,
@@ -188,6 +189,7 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
     // 큰 글씨라 1쪽이 넘친다 — 차트는 새 쪽을 강제하지 않고 3년 표 뒤에 이어 흐르게 둔다(차트 하나는 쪽 사이에서 갈라지지 않음)
     ch.html ? `${h2("연도별 변화", trendYears)}${ch.html}` : "",
     grades ? `<div class="page2">${h2("등급 분포", scope)}${grades}</div>` : "",
+    yieldCause ? `<div class="page2">${h2("육량등급 원인", scope)}${yieldCause}</div>` : "",
     spread ? `<div class="page2">${h2("개체별 편차", scope)}${spread}</div>` : "",
   ].join("\n");
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
