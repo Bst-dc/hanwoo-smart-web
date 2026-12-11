@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=ff6ebb2c5c";
+import { esc } from "./api.js?v=ea41c3f0cd";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -89,11 +89,14 @@ function niceStep(range) {
   const raw = range / 5, p = 10 ** Math.floor(Math.log10(raw)), n = raw / p;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
-// 연도 색: 같은 남색의 진하기만 바꾼다(옅을수록 오래된 해). 3년을 넘으면 오래된 해는 가장 옅은 색.
-const YEAR_SHADES = ["#9db0e6", "#5a78d1", FARM];
+// 연도 색 (2026-12-11 사용자가 '연도마다 다른 색'을 고름): 오래된 해 회색 → 가운데 해 주황 → 가장 최근 해 남색.
+// 같은 남색 진하기 3단계는 점이 겹치면 구분이 안 되고 흑백 인쇄에서 거의 같은 회색이었다.
+// 흑백으로 뽑아도 옅음(회색) → 중간(주황) → 진함(남색) 순서가 남게 명도 차례를 맞췄다. 3년을 넘으면 오래된 해는 가장 앞 색.
+// 색각 이상 구분(ΔE 17 이상)은 검사기 통과. 회색은 흰 바탕과 대비가 2.5라 연도 범례를 항상 보이게 둔다.
+const YEAR_COLORS = ["#9aa3b2", "#d9620f", "#1e3a8a"];
 function yearColor(years) {
   const uniq = [...new Set(years)].sort();
-  return (y) => YEAR_SHADES[Math.max(0, YEAR_SHADES.length - (uniq.length - uniq.indexOf(y)))];
+  return (y) => YEAR_COLORS[Math.max(0, YEAR_COLORS.length - (uniq.length - uniq.indexOf(y)))];
 }
 function strip(s, label, integer) {
   const vals = s.values, all = [...vals, ...(s.national === null || s.national === undefined ? [] : [s.national])];
@@ -106,7 +109,7 @@ function strip(s, label, integer) {
   for (let t = lo; t <= hi + 1e-9; t += step) g += `<line x1="${x(t)}" y1="20" x2="${x(t)}" y2="92" stroke="#eceef1"/><text x="${x(t)}" y="108" font-size="11" fill="#6b7280" text-anchor="middle">${+t.toFixed(1)}</text>`;
   // 점이 겹치지 않게 세로로 흩뜨린다 (값 순서대로 고정 — 다시 그려도 같은 자리)
   const color = yearColor(s.years || []);
-  vals.forEach((v, i) => { g += `<circle cx="${x(v).toFixed(1)}" cy="${(40 + ((i * 0.618034) % 1) * 38).toFixed(1)}" r="4.5" fill="${s.years ? color(s.years[i]) : FARM}" fill-opacity="0.85" stroke="#fff" stroke-width="1"/>`; });
+  vals.forEach((v, i) => { g += `<circle cx="${x(v).toFixed(1)}" cy="${(40 + ((i * 0.618034) % 1) * 38).toFixed(1)}" r="4.5" fill="${s.years ? color(s.years[i]) : FARM}" fill-opacity="0.9" stroke="#fff" stroke-width="1"/>`; });
   const nx = s.national === null || s.national === undefined ? null : x(s.national), mx = x(s.avg);
   if (nx !== null) g += `<line x1="${nx}" y1="22" x2="${nx}" y2="92" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/><text x="${nx}" y="15" font-size="11" fill="#4b5563" text-anchor="middle">전국 ${f1(s.national)}</text>`;
   const below = nx !== null && Math.abs(mx - nx) < 60;

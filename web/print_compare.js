@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=ff6ebb2c5c";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=ff6ebb2c5c";
+import { esc, num } from "./api.js?v=ea41c3f0cd";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=ea41c3f0cd";
 
 const CSS = `
 /* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.

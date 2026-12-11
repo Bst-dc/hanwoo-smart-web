@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=ff6ebb2c5c";
-import { keep, lineChart } from "../charts.js?v=ff6ebb2c5c";
-import { renderInput } from "./shipment_input.js?v=ff6ebb2c5c";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=ff6ebb2c5c";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=ff6ebb2c5c";
+import { api, card, esc, num, table } from "../api.js?v=ea41c3f0cd";
+import { keep, lineChart } from "../charts.js?v=ea41c3f0cd";
+import { renderInput } from "./shipment_input.js?v=ea41c3f0cd";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=ea41c3f0cd";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=ea41c3f0cd";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
