@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=f78927b79e";
+import { esc } from "./api.js?v=ea41c3f0cd";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -14,11 +14,13 @@ export const INSIGHTS_CSS = `
 .ins thead th { background: #eef6f0; color: #14532d; font-weight: 700; word-break: keep-all; }
 .ins tbody th { text-align: left; font-weight: 600; background: none !important; color: inherit; }
 .ins thead th { background: #eef6f0 !important; }
-.ins .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.ins .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
+.ins .cols > div { min-width: 0; }
 .ins h4 { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 .ins h4 small { color: #6b7280; font-weight: 400; }
 .ins .note { color: #6b7280; font-size: 12px; margin: 8px 0 0; }
 .ins .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #374151; margin: 0 0 6px; align-items: center; }
+.ins .legend svg { display: inline-block; vertical-align: middle; margin-right: 4px; }   /* 화면 기본 스타일이 svg 를 블록으로 만들어 기호가 글자 위로 올라가는 것을 막는다 */
 .ins .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }
 .ins .hbar { border: 0; }
 .ins .hbar td { border: 0; padding: 2px 4px; text-align: left; }
@@ -26,6 +28,11 @@ export const INSIGHTS_CSS = `
 .ins .hbar td.num { width: 1%; text-align: right; font-size: 12px; color: #374151; white-space: nowrap; }
 .ins .bars i { display: block; height: 9px; margin: 1px 0; border-radius: 0 2px 2px 0; }
 .ins svg[role="img"] { display: block; max-width: 720px; }   /* 넓은 화면에서 점그래프 글자가 커지지 않게 */
+.ins .data { border-top: 2.5px solid #111; border-bottom: 2.5px solid #111; }
+.ins .read { margin: 6px 0 0; }
+.ins .why { border: 2px solid #111; background: #f4f4f4; padding: 8px 12px; margin: 4px 0 6px; line-height: 1.55; }
+.ins .why span { display: block; }
+.ins .why b.wt { display: block; margin-bottom: 2px; }
 .ins .good { color: #15803d; font-weight: 700; } .ins .bad { color: #b91c1c; font-weight: 700; }
 .ins .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
 .ins .kpi { border-top: 2px solid ${FARM}; padding-top: 6px; }
@@ -37,7 +44,7 @@ export const INSIGHTS_CSS = `
 .ins .two ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; } .ins .two li { margin: 3px 0; }
 .ins [contenteditable]:focus { outline: 2px solid #facc15; }
 @media (max-width: 640px) { .ins .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media print { .ins .cols, .ins .two { grid-template-columns: 1fr 1fr; } .ins [contenteditable] { outline: none; } .ins th, .ins td { padding: 2px 4px; } .ins h4 { margin-bottom: 3px; } }
+@media print { .ins .cols, .ins .two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ins .yc svg { max-width: 370px; } .ins [contenteditable] { outline: none; } .ins th, .ins td { padding: 2px 4px; } .ins h4 { margin-bottom: 3px; } }
 `;
 
 // ── 2. 등급 분포 ───────────────────────────────────────────────
@@ -82,11 +89,14 @@ function niceStep(range) {
   const raw = range / 5, p = 10 ** Math.floor(Math.log10(raw)), n = raw / p;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
-// 연도 색: 같은 남색의 진하기만 바꾼다(옅을수록 오래된 해). 3년을 넘으면 오래된 해는 가장 옅은 색.
-const YEAR_SHADES = ["#9db0e6", "#5a78d1", FARM];
+// 연도 색 (2026-12-11 사용자가 '연도마다 다른 색'을 고름): 오래된 해 회색 → 가운데 해 주황 → 가장 최근 해 남색.
+// 같은 남색 진하기 3단계는 점이 겹치면 구분이 안 되고 흑백 인쇄에서 거의 같은 회색이었다.
+// 흑백으로 뽑아도 옅음(회색) → 중간(주황) → 진함(남색) 순서가 남게 명도 차례를 맞췄다. 3년을 넘으면 오래된 해는 가장 앞 색.
+// 색각 이상 구분(ΔE 17 이상)은 검사기 통과. 회색은 흰 바탕과 대비가 2.5라 연도 범례를 항상 보이게 둔다.
+const YEAR_COLORS = ["#9aa3b2", "#d9620f", "#1e3a8a"];
 function yearColor(years) {
   const uniq = [...new Set(years)].sort();
-  return (y) => YEAR_SHADES[Math.max(0, YEAR_SHADES.length - (uniq.length - uniq.indexOf(y)))];
+  return (y) => YEAR_COLORS[Math.max(0, YEAR_COLORS.length - (uniq.length - uniq.indexOf(y)))];
 }
 function strip(s, label, integer) {
   const vals = s.values, all = [...vals, ...(s.national === null || s.national === undefined ? [] : [s.national])];
@@ -99,7 +109,7 @@ function strip(s, label, integer) {
   for (let t = lo; t <= hi + 1e-9; t += step) g += `<line x1="${x(t)}" y1="20" x2="${x(t)}" y2="92" stroke="#eceef1"/><text x="${x(t)}" y="108" font-size="11" fill="#6b7280" text-anchor="middle">${+t.toFixed(1)}</text>`;
   // 점이 겹치지 않게 세로로 흩뜨린다 (값 순서대로 고정 — 다시 그려도 같은 자리)
   const color = yearColor(s.years || []);
-  vals.forEach((v, i) => { g += `<circle cx="${x(v).toFixed(1)}" cy="${(40 + ((i * 0.618034) % 1) * 38).toFixed(1)}" r="4.5" fill="${s.years ? color(s.years[i]) : FARM}" fill-opacity="0.85" stroke="#fff" stroke-width="1"/>`; });
+  vals.forEach((v, i) => { g += `<circle cx="${x(v).toFixed(1)}" cy="${(40 + ((i * 0.618034) % 1) * 38).toFixed(1)}" r="4.5" fill="${s.years ? color(s.years[i]) : FARM}" fill-opacity="0.9" stroke="#fff" stroke-width="1"/>`; });
   const nx = s.national === null || s.national === undefined ? null : x(s.national), mx = x(s.avg);
   if (nx !== null) g += `<line x1="${nx}" y1="22" x2="${nx}" y2="92" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/><text x="${nx}" y="15" font-size="11" fill="#4b5563" text-anchor="middle">전국 ${f1(s.national)}</text>`;
   const below = nx !== null && Math.abs(mx - nx) < 60;
@@ -130,6 +140,101 @@ export function spreadHtml(sp) {
     ${bmsBottom}
     ${wBottom}
     </div>`;
+}
+
+// ── 7. 육량등급 원인 ───────────────────────────────────────────────
+// 가로 = 등심단면적, 세로 = 등지방두께, 점 크기 = 도체중, 모양·색 = 육량등급(A 속 빈 원, B 회색 원, C 빨간 마름모 — 흑백 인쇄에서도 구분).
+// 점선 십자 = 전국 평균. 왼쪽 위(등지방 두껍고 등심 작은 쪽)에 C가 몰려 있는지 본다.
+const NAT_LINE = "#6b7280", C_RED = "#b01818";
+function yieldChart(yc) {
+  const W = 640, H = 330, L = 50, Rm = 20, T = 16, B = 44, pw = W - L - Rm, ph = H - T - B;
+  const nat = yc.national || {}, has = (v) => v !== null && v !== undefined;
+  const xs = yc.points.map((p) => p.ribeye).concat(has(nat.ribeye) ? [nat.ribeye] : []);
+  const ys = yc.points.map((p) => p.backfat).concat(has(nat.backfat) ? [nat.backfat] : []);
+  const sx = niceStep(Math.max(Math.max(...xs) - Math.min(...xs), 1)), sy = niceStep(Math.max(Math.max(...ys) - Math.min(...ys), 1));
+  const x0 = Math.floor(Math.min(...xs) / sx) * sx, x1 = Math.max(Math.ceil(Math.max(...xs) / sx) * sx, x0 + sx);
+  const y0 = Math.max(0, Math.floor(Math.min(...ys) / sy) * sy), y1 = Math.max(Math.ceil(Math.max(...ys) / sy) * sy, y0 + sy);
+  const X = (v) => L + ((v - x0) / (x1 - x0)) * pw, Y = (v) => T + ph - ((v - y0) / (y1 - y0)) * ph;
+  const ws = yc.points.map((p) => p.weight), wmin = Math.min(...ws), wmax = Math.max(...ws);
+  const rad = (w) => 3.6 + (wmax > wmin ? ((w - wmin) / (wmax - wmin)) * 5.4 : 2.7);
+  let g = "";
+  for (let t = x0; t <= x1 + 1e-9; t += sx) g += `<line x1="${X(t)}" y1="${T}" x2="${X(t)}" y2="${T + ph}" stroke="#eceef1"/><text x="${X(t)}" y="${T + ph + 16}" font-size="12" fill="#444" text-anchor="middle">${+t.toFixed(1)}</text>`;
+  for (let u = y0; u <= y1 + 1e-9; u += sy) g += `<line x1="${L}" y1="${Y(u)}" x2="${L + pw}" y2="${Y(u)}" stroke="#eceef1"/><text x="${L - 6}" y="${Y(u) + 4}" font-size="12" fill="#444" text-anchor="end">${+u.toFixed(1)}</text>`;
+  g += `<line x1="${L}" y1="${T + ph}" x2="${L + pw}" y2="${T + ph}" stroke="#333"/>`;
+  if (has(nat.ribeye)) g += `<line x1="${X(nat.ribeye)}" y1="${T}" x2="${X(nat.ribeye)}" y2="${T + ph}" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/><text x="${X(nat.ribeye) + 4}" y="${T + 11}" font-size="12" fill="#444">전국 ${f1(nat.ribeye)}</text>`;
+  if (has(nat.backfat)) g += `<line x1="${L}" y1="${Y(nat.backfat)}" x2="${L + pw}" y2="${Y(nat.backfat)}" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/><text x="${L + pw - 2}" y="${Y(nat.backfat) - 5}" font-size="12" fill="#444" text-anchor="end">전국 ${f1(nat.backfat)}</text>`;
+  g += `<text x="${L + 6}" y="${T + 13}" font-size="12" fill="${NAT_LINE}" paint-order="stroke" stroke="#fff" stroke-width="3">↖ 등지방 두껍고 등심 작은 쪽</text>`;
+  for (const grade of ["B", "A", "C"]) {       // C 를 맨 위에 그려 가려지지 않게
+    for (const p of yc.points.filter((q) => q.grade === grade)) {
+      const cx = X(p.ribeye).toFixed(1), cy = Y(p.backfat).toFixed(1), r = rad(p.weight);
+      if (grade === "A") g += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="#fff" stroke="#4b5563" stroke-width="1.8"/>`;
+      else if (grade === "B") g += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="#9ca3af" stroke="#fff" stroke-width="1"/>`;
+      else { const d = r * 1.3; g += `<polygon points="${cx},${cy - d} ${+cx + d},${cy} ${cx},${+cy + d} ${cx - d},${cy}" fill="${C_RED}" stroke="#fff" stroke-width="1"/>`; }
+    }
+  }
+  g += `<text x="${L + pw / 2}" y="${H - 6}" font-size="13" font-weight="700" text-anchor="middle">등심단면적 (㎠)</text>`
+    + `<text transform="translate(13 ${T + ph / 2}) rotate(-90)" font-size="13" font-weight="700" text-anchor="middle">등지방두께 (mm)</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="등심단면적과 등지방두께 산점도. 육량 C등급 ${yc.c_count}두">${g}</svg>`;
+}
+
+// 육량등급이 갈리는 이유 — A에서 B로 떨어지는 이유, B에서 C로 떨어지는 이유를 각각 등지방·등심·도체중 몫(지수 몇 점)으로 보여 준다.
+// 막대가 왼쪽 = 육량지수를 깎은 몫, 오른쪽 = 올린 몫. 가장 크게 깎은 요인은 이름을 굵게.
+const sgn2 = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(2)}`;
+const iga = (word) => { const c = word.charCodeAt(word.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? "이" : "가"; };
+const worstPart = (st) => st.parts.reduce((a, b) => (b.points < a.points ? b : a));
+const shareOf = (st) => { const w = worstPart(st); return st.diff < 0 && w.points < 0 ? Math.round((w.points / st.diff) * 100) : null; };
+
+function stepBars(st) {
+  const W = 330, L = 104, R = 62, rowH = 38, top = 6, cx = L + (W - L - R) / 2, half = (W - L - R) / 2 - 4;
+  const H = top + rowH * st.parts.length + 4, max = Math.max(0.5, ...st.parts.map((p) => Math.abs(p.points))), worst = worstPart(st);
+  let g = `<line x1="${cx}" y1="${top}" x2="${cx}" y2="${top + rowH * st.parts.length}" stroke="#333" stroke-width="1.5"/>`;
+  st.parts.forEach((p, i) => {
+    const y = top + i * rowH, w = (Math.abs(p.points) / max) * half, x = p.points < 0 ? cx - w : cx, bold = p === worst && p.points < -0.05;
+    g += `<text x="0" y="${y + 15}" font-size="14" font-weight="${bold ? 700 : 400}" fill="#111">${p.label}</text>`
+      + `<text x="0" y="${y + 31}" font-size="11.5" fill="#444">${f1(p.from)} → ${f1(p.to)} ${p.unit}</text>`
+      + `<rect x="${x.toFixed(1)}" y="${y + 8}" width="${Math.max(w, 1).toFixed(1)}" height="20" fill="${p.points < 0 ? "#374151" : "#9ca3af"}"/>`
+      + `<text x="${W - 6}" y="${y + 23}" font-size="14" font-weight="700" text-anchor="end" fill="#111">${sgn2(p.points)}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${st.from_grade}에서 ${st.to_grade}로 육량지수 ${sgn2(st.diff)}점: 등지방 ${sgn2(st.parts[0].points)}, 등심 ${sgn2(st.parts[1].points)}, 도체중 ${sgn2(st.parts[2].points)}">${g}</svg>`;
+}
+
+function factorsHtml(f) {
+  if (!f || !f.steps.length) return "";
+  const lines = f.steps.map((st) => {
+    const w = worstPart(st), share = shareOf(st);
+    return st.diff < 0
+      ? `<span><b>${st.from_grade} → ${st.to_grade}</b> 가장 큰 이유는 <b>${w.label}</b>${share !== null && share > 0 && share <= 100 ? ` (내려간 ${f1(Math.abs(st.diff))}점의 약 ${share}%)` : ""}</span>`
+      : `<span><b>${st.from_grade} → ${st.to_grade}</b> 에서는 육량지수가 내려가지 않았습니다</span>`;
+  }).join("");
+  const cols = f.steps.map((st) => {
+    const small = Math.min(st.from_count, st.to_count) < 3 ? ' <small>(두수가 적어 참고)</small>' : "";
+    return `<div><h4>${st.from_grade}(${st.from_count}두) → ${st.to_grade}(${st.to_count}두) <small>지수 ${f1(st.ab_index)} → ${f1(st.c_index)} (${sgn2(st.diff)}점)</small>${small}</h4>${stepBars(st)}</div>`;
+  }).join("");
+  return `<div class="why"><b class="wt">육량등급이 갈리는 이유</b>${lines}</div>
+    <div class="cols" style="margin-top:8px">${cols}</div>
+    <p class="note">막대 숫자 = 육량지수가 오르내린 점수. 등지방·도체중은 클수록 지수를 내리고, 등심은 클수록 올립니다. 기준 A ${f1(f.threshold_a)}·B ${f1(f.threshold_b)} (한우 ${esc(f.gender)}, 2019.12.1 시행). 실제 등급은 이력제 판정이 정답이고 아주 가벼운 소는 식과 어긋날 수 있습니다.</p>`;
+}
+
+export function yieldCauseHtml(yc) {
+  if (!yc) return "";
+  if (!yc.has_data) return `<div class="ins"><p class="note">육량등급·등지방·등심단면적이 모두 있는 소가 ${yc.n}두라 보지 않습니다 (${yc.min_n}두 이상일 때 계산).</p></div>`;
+  const by = Object.fromEntries(yc.by_grade.map((x) => [x.grade, x]));
+  const dot = (svg, text) => `<span>${svg}${text}</span>`;
+  const legend = `<div class="legend">${dot(`<svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#fff" stroke="#4b5563" stroke-width="1.8"/></svg>`, `A등급 ${by.A.count}두`)}
+    ${dot(`<svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="#9ca3af"/></svg>`, `B등급 ${by.B.count}두`)}
+    ${dot(`<svg width="16" height="16" aria-hidden="true"><polygon points="8,1 15,8 8,15 1,8" fill="${C_RED}"/></svg>`, `<b>C등급 ${by.C.count}두</b>`)}
+    <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/></svg>전국 평균</span><span>점이 클수록 도체중이 무겁습니다</span></div>`;
+  const nat = yc.national || {};
+  const table = `<table class="data"><thead><tr><th scope="col">육량등급</th><th scope="col">두수</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
+    ${yc.by_grade.map((x) => `<tr><th scope="row">${x.grade}</th><td>${x.count}두</td><td>${f1(x.backfat)}</td><td>${f1(x.ribeye)}</td><td>${f1(x.weight)}</td></tr>`).join("")}
+    <tr><th scope="row">전국 평균</th><td>-</td><td>${f1(nat.backfat)}</td><td>${f1(nat.ribeye)}</td><td>${f1(nat.weight)}</td></tr></tbody></table>`;
+  const read = yc.diff
+    ? `육량 C ${yc.c_count}두는 A·B보다 등지방이 평균 <b>${sgn(yc.diff.backfat)} mm</b>, 등심단면적이 <b>${sgn(yc.diff.ribeye)} ㎠</b>, 도체중이 <b>${sgn(yc.diff.weight)} kg</b> 차이 납니다.`
+    : (yc.c_count ? "A·B등급 소가 없어 비교하지 않았습니다." : "육량 C등급 소가 없습니다.");
+  const list = yc.c_items.length ? `<h4 style="margin-top:12px">육량 C등급 소 <small>(등지방이 두꺼운 순, ${yc.c_count}두 중 ${yc.c_items.length}두)</small></h4>
+    <table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
+    ${yc.c_items.map((c) => `<tr><td>${esc(c.animal_no)}</td><td>${c.year ?? "-"}</td><td><b>${f1(c.backfat)}</b></td><td>${f1(c.ribeye)}</td><td>${f1(c.weight)}</td></tr>`).join("")}</tbody></table>` : "";
+  return `<div class="ins">${factorsHtml(yc.factors)}<h4 style="margin-top:12px">소 한 마리씩 보기 <small>(점 하나가 한 마리)</small></h4>${legend}<div class="yc">${yieldChart(yc)}</div><h4>육량등급별 평균</h4>${table}<p class="read">${read}</p>${list}</div>`;
 }
 
 // ── 6. 방문용 한 장 요약 ────────────────────────────────────────

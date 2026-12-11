@@ -21,7 +21,7 @@ BOTTOM_SHARE = 0.2        # 도체중 하위 20%
 BOTTOM_SHOW = 10          # 하위 개체 표는 최대 10두
 
 SELECT = """
-SELECT animal_no, slaughter_year, carcass_weight, bms, grade_quality, grade_yield, backfat, month_age
+SELECT animal_no, slaughter_year, carcass_weight, bms, grade_quality, grade_yield, backfat, ribeye, month_age
 FROM shipment_records WHERE farm_id = ? AND gender = ?
 """
 
@@ -125,6 +125,97 @@ def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
     return out
 
 
+C_SHOW = 4                # 육량 C등급 소 목록은 최대 4두 (인쇄 한 쪽에 원인·산점도·표가 같이 들어가게)
+
+# 한우 육량지수 식 — 농림축산식품부 보도자료(2019.11.25, 2019.12.1 시행). 성별마다 다르다.
+# 육량지수 = [상수 − a×등지방(mm) + b×등심단면적(㎠) + c×도체중(kg)] ÷ 도체중 × 100 (정육률 예측값)
+# 성별: (상수, a, b, c, A 기준, B 기준). 수소는 자료가 거의 없어 뺀다.
+YIELD_FORMULA = {
+    "암": (6.90137, 0.9446, 0.31805, 0.54952, 61.83, 59.70),
+    "거세": (11.06398, 1.25149, 0.28293, 0.56781, 62.52, 60.40),
+}
+FACTORS = (("backfat", "등지방두께", "mm"), ("ribeye", "등심단면적", "㎠"), ("weight", "도체중", "kg"))
+
+
+def yield_index(gender: str, backfat: float, ribeye: float, weight: float):
+    """육량지수. 식이 없는 성별이거나 도체중이 0 이하면 None. 실제 등급은 이력제 값이 정답이고 이건 참고용이다
+    (아주 가벼운 소는 5% 안팎 어긋난다 — 운영 자료 대조 2026-12-11)."""
+    f = YIELD_FORMULA.get(gender)
+    if f is None or not weight or weight <= 0:
+        return None
+    k, a, b, c, _, _ = f
+    return (k - a * backfat + b * ribeye + c * weight) / weight * 100
+
+
+def factor_split(gender: str, ab: tuple, c: tuple) -> dict | None:
+    """A·B 소 평균(ab)에서 C 소 평균(c)으로 갈 때 육량지수 차이를 등지방·등심·도체중으로 나눈다.
+    ab, c: (등지방, 등심, 도체중) 평균. 요인이 섞여 움직이는 몫이 남지 않게, 바뀌는 순서 6가지의 평균(Shapley)으로 나눠
+    세 몫의 합이 총 차이와 정확히 같다."""
+    from itertools import permutations
+    f = YIELD_FORMULA.get(gender)
+    if f is None:
+        return None
+    i_ab, i_c = yield_index(gender, *ab), yield_index(gender, *c)
+    if i_ab is None or i_c is None:
+        return None
+    share = [0.0, 0.0, 0.0]
+    orders = list(permutations(range(3)))
+    for order in orders:
+        cur = list(ab)
+        prev = i_ab
+        for k in order:
+            cur[k] = c[k]
+            now = yield_index(gender, *cur)
+            share[k] += (now - prev) / len(orders)
+            prev = now
+    parts = [{"key": key, "label": label, "unit": unit, "from": round(ab[k], 1), "to": round(c[k], 1), "points": round(share[k], 2)}
+             for k, (key, label, unit) in enumerate(FACTORS)]
+    return {"gender": gender, "ab_index": round(i_ab, 2), "c_index": round(i_c, 2), "diff": round(i_c - i_ab, 2),
+            "threshold_a": f[4], "threshold_b": f[5], "parts": parts}
+
+
+def _mean(rows, key: str):
+    return round(sum(float(r[key]) for r in rows) / len(rows), 1) if rows else None
+
+
+def yield_cause(rows, nat_backfat: float | None, nat_ribeye: float | None, nat_weight: float | None, gender: str | None = None) -> dict:
+    """육량등급(A~C)의 원인 보기 — 소마다 (등심단면적, 등지방, 도체중, 육량등급) 점과 등급별 평균, C 와 A·B 의 차이, C등급 소 목록.
+    등지방·등심단면적·도체중·육량등급이 모두 있는 소만 쓴다(등외는 육량등급이 없다). SPREAD_MIN 두 미만이면 보지 않는다."""
+    pts = [r for r in rows if r["backfat"] is not None and r["ribeye"] is not None and r["carcass_weight"] is not None and r["grade_yield"] in YIELD]
+    if len(pts) < SPREAD_MIN:
+        return {"has_data": False, "n": len(pts), "min_n": SPREAD_MIN}
+    groups = {g: [r for r in pts if r["grade_yield"] == g] for g in YIELD}
+    rest = groups["A"] + groups["B"]
+    c = groups["C"]
+    diff, factors = None, None
+    if c and rest:
+        d = lambda k: round(sum(float(r[k]) for r in c) / len(c) - sum(float(r[k]) for r in rest) / len(rest), 1)
+        diff = {"backfat": d("backfat"), "ribeye": d("ribeye"), "weight": d("carcass_weight")}
+    # 등급이 갈리는 이유(2026-12-11 사용자 요청): A→B 로 떨어지는 이유, B→C 로 떨어지는 이유를 각각 등지방·등심·도체중으로 나눈다.
+    # 두 등급 모두 한 마리 이상 있을 때만 그 단계를 낸다. 식이 없는 성별(수 등)이면 factors 는 None.
+    mean = lambda rs, k: sum(float(r[k]) for r in rs) / len(rs)
+    point = lambda rs: (mean(rs, "backfat"), mean(rs, "ribeye"), mean(rs, "carcass_weight"))
+    steps = []
+    for hi, lo in (("A", "B"), ("B", "C")):
+        if groups[hi] and groups[lo]:
+            st = factor_split(gender, point(groups[hi]), point(groups[lo]))
+            if st:
+                st.update(from_grade=hi, to_grade=lo, from_count=len(groups[hi]), to_count=len(groups[lo]))
+                steps.append(st)
+    if steps:
+        factors = {"gender": gender, "threshold_a": steps[0]["threshold_a"], "threshold_b": steps[0]["threshold_b"], "steps": steps}
+    return {
+        "has_data": True, "n": len(pts),
+        "points": [{"grade": r["grade_yield"], "backfat": float(r["backfat"]), "ribeye": float(r["ribeye"]), "weight": float(r["carcass_weight"])} for r in pts],
+        "by_grade": [{"grade": g, "count": len(groups[g]), "backfat": _mean(groups[g], "backfat"), "ribeye": _mean(groups[g], "ribeye"),
+                      "weight": _mean(groups[g], "carcass_weight")} for g in YIELD],
+        "national": {"backfat": nat_backfat, "ribeye": nat_ribeye, "weight": nat_weight},
+        "diff": diff, "factors": factors, "c_count": len(c),
+        "c_items": [{"animal_no": r["animal_no"], "year": r["slaughter_year"], "backfat": float(r["backfat"]), "ribeye": float(r["ribeye"]),
+                     "weight": float(r["carcass_weight"])} for r in sorted(c, key=lambda r: -float(r["backfat"]))[:C_SHOW]],
+    }
+
+
 # 한 장 요약 — 규칙으로 문장을 만든다(AI 아님). key: (항목 이름, 단위, 낮을수록 좋은가)
 _METRIC = {
     "carcass_weight": ("도체중", "kg", False), "bms": ("근내지방도", "", False), "ribeye": ("등심단면적", "㎠", False),
@@ -220,6 +311,11 @@ def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: 
     except Exception as e:                       # noqa: BLE001
         log.warning("개체 편차 계산 실패 (%s)", type(e).__name__)
         out["spread"] = {"has_data": False, "n": len(rows), "min_n": SPREAD_MIN}
+    try:
+        out["yield_cause"] = yield_cause(rows, nat_mean(nat.get("등지방"), years), nat_mean(nat.get("단면적"), years), nat_mean(nat.get("도체중"), years), gender)
+    except Exception as e:                       # noqa: BLE001
+        log.warning("육량등급 원인 계산 실패 (%s)", type(e).__name__)
+        out["yield_cause"] = None
     try:
         out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "", low_backfat=low_backfat)
     except Exception as e:                       # noqa: BLE001
