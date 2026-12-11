@@ -149,8 +149,10 @@ def _sentence(key: str, diff: float) -> str:
     return f"{name}{_josa(name)} 전국보다 {amount} {word}."
 
 
-def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: str = "") -> dict:
-    """values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지."""
+def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: str = "", low_backfat: bool = False) -> dict:
+    """values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지.
+    low_backfat: 비교표가 등지방을 '개선필요'로 판정한 경우(도체중·BMS·등심 중 2개 이상이 낮고 등지방도 낮음 — shipments._flag_low_backfat).
+    이때 등지방이 낮다는 것은 '잘된 점'이 아니므로 '함께 볼 점'으로 보내, 같은 쪽의 표 판정과 어긋나지 않게 한다."""
     good, watch = [], []
     for key, (_, _, lower) in _METRIC.items():
         f, n = values.get(key), national.get(key)
@@ -160,6 +162,11 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
         if abs(d) < 0.05:
             continue
         better = d < 0 if lower else d > 0
+        if key == "backfat" and low_backfat and d < 0:
+            below = [_METRIC[k][0] for k in ("carcass_weight", "bms", "ribeye")
+                     if values.get(k) is not None and national.get(k) is not None and float(values[k]) < float(national[k])]
+            watch.append((abs(d) / abs(float(n)), f"등지방두께가 전국보다 {abs(d):.1f} mm 낮고, {'·'.join(below)}도 전국보다 낮습니다."))
+            continue
         (good if better else watch).append((abs(d) / abs(float(n)), _sentence(key, d)))
     good = [s for _, s in sorted(good, reverse=True)[:3]]
     watch = [s for _, s in sorted(watch, reverse=True)[:3]]
@@ -189,7 +196,7 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
     return {"kpis": kpis, "good": good, "watch": watch}
 
 
-def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: dict, national: dict, trend: dict | None) -> dict:
+def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: dict, national: dict, trend: dict | None, low_backfat: bool = False) -> dict:
     """화면·인쇄용 묶음. years: 최근 3년(오름차순). values/national: 전국 1:1 비교(한 해)의 농가값·전국값 — 한 장 요약용.
     한 부분이 실패해도 나머지는 보이게 부분마다 따로 잡는다."""
     years = sorted(years or [])
@@ -214,7 +221,7 @@ def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: 
         log.warning("개체 편차 계산 실패 (%s)", type(e).__name__)
         out["spread"] = {"has_data": False, "n": len(rows), "min_n": SPREAD_MIN}
     try:
-        out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "")
+        out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "", low_backfat=low_backfat)
     except Exception as e:                       # noqa: BLE001
         log.warning("한 장 요약 계산 실패 (%s)", type(e).__name__)
         out["summary"] = None
