@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=b3c82433b5";
-import { keep, lineChart } from "../charts.js?v=b3c82433b5";
-import { renderInput } from "./shipment_input.js?v=b3c82433b5";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=b3c82433b5";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=b3c82433b5";
+import { api, card, esc, num, table } from "../api.js?v=f78927b79e";
+import { keep, lineChart } from "../charts.js?v=f78927b79e";
+import { renderInput } from "./shipment_input.js?v=f78927b79e";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=f78927b79e";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml } from "../insights_view.js?v=f78927b79e";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
@@ -145,7 +145,6 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
     const scope = ins ? `${esc(GENDER_NAME[ins.gender] || ins.gender)} · ${span} ${num(ins.n)}두 · 전국은 ${natLabel}` : "";
     const grades = gradesHtml(ins?.grades, GENDER_NAME[ins?.gender] || "", `전국 ${natLabel}`);
     const spread = spreadHtml(ins?.spread);
-    const yieldCause = yieldCauseHtml(ins?.yield_cause);
     body = `
       ${ins?.summary ? `<h3 class="text-base font-bold mt-5 mb-1">요약 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균)</span></h3>
       ${card(summaryHtml(ins.summary))}` : ""}
@@ -186,7 +185,6 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
         <div class="mt-3">${trendTable(d.trend)}</div>
       </details>
       ${grades ? `<h3 class="text-base font-bold mt-6 mb-1">등급 분포 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(grades)}` : ""}
-      ${yieldCause ? `<h3 class="text-base font-bold mt-6 mb-1">육량등급 원인 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(yieldCause)}` : ""}
       ${spread ? `<h3 class="text-base font-bold mt-6 mb-1">개체별 편차 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(spread)}` : ""}
       ${lossSection(d.loss)}`;
   }

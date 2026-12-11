@@ -228,9 +228,8 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
     # 등급 분포·개체 편차·한 장 요약 (2026-12). 실패해도 위 비교 화면은 그대로 보인다.
     try:
         # 범위는 '최근 3년 추이'와 같은 해들(비교 성별). 전국 값은 그 해들의 평균 — insights.py 머리말 참고
-        low_backfat = any(c["item"].startswith("등지방두께") and c["diagnosis"] == "개선필요" for c in out["comparison"])
         out["insights"] = insights.build(conn, farm_id, cmp_gender, recent, nat, s, n,
-                                         {k: v["farm"] for k, v in out["trend"]["series"].items()}, low_backfat=low_backfat)
+                                         {k: v["farm"] for k, v in out["trend"]["series"].items()})
     except Exception as e:                       # noqa: BLE001
         log.warning("추가 분석 실패 (%s)", type(e).__name__)
         out["insights"] = None

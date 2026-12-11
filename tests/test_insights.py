@@ -81,51 +81,6 @@ class SpreadTest(unittest.TestCase):
         self.assertEqual((sp["has_data"], sp["n"], sp["min_n"]), (False, 4, 5))
 
 
-def _conn_yield(cows):
-    """(번호, 도체중, 육질, 육량, 등지방, 등심단면적) — 2025 암소"""
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(db_schema.SQLITE_DDL)
-    conn.execute("INSERT INTO farms (id, farm_name) VALUES (1, '가농가')")
-    conn.executemany("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year, carcass_weight,
-        grade_quality, grade_yield, backfat, ribeye) VALUES (1, ?, '암', '2025-05-01', 2025, ?, ?, ?, ?, ?)""", cows)
-    return conn
-
-
-class YieldCauseTest(unittest.TestCase):
-    COWS = [("a1", 350, "1+", "A", 8.0, 100.0), ("a2", 360, "1+", "A", 9.0, 98.0),
-            ("b1", 380, "1", "B", 12.0, 92.0), ("b2", 400, "1", "B", 13.0, 90.0),
-            ("c1", 420, "1", "C", 18.0, 84.0), ("c2", 410, "1", "C", 16.0, 86.0),
-            ("d1", 300, "D", None, 9.0, None)]            # 등외: 육량등급·등심단면적이 없어 뺀다
-
-    def test_grade_means_and_c_versus_rest(self):
-        yc = insights.yield_cause(insights._rows(_conn_yield(self.COWS), 1, "암", [2025]), 13.1, 96.3, 380.5)
-        self.assertEqual((yc["has_data"], yc["n"], yc["c_count"]), (True, 6, 2))
-        by = {g["grade"]: g for g in yc["by_grade"]}
-        self.assertEqual((by["A"]["count"], by["A"]["backfat"], by["A"]["ribeye"], by["A"]["weight"]), (2, 8.5, 99.0, 355.0))
-        self.assertEqual((by["B"]["backfat"], by["B"]["ribeye"], by["B"]["weight"]), (12.5, 91.0, 390.0))
-        self.assertEqual((by["C"]["backfat"], by["C"]["ribeye"], by["C"]["weight"]), (17.0, 85.0, 415.0))
-        # A·B 네 마리 평균: 등지방 10.5, 등심 95.0, 도체중 372.5 → C 와의 차이
-        self.assertEqual(yc["diff"], {"backfat": 6.5, "ribeye": -10.0, "weight": 42.5})
-        self.assertEqual(yc["national"], {"backfat": 13.1, "ribeye": 96.3, "weight": 380.5})
-        self.assertEqual([c["animal_no"] for c in yc["c_items"]], ["c1", "c2"])        # 등지방 두꺼운 순
-        self.assertEqual(len(yc["points"]), 6)
-
-    def test_no_c_grade_has_no_diff(self):
-        yc = insights.yield_cause(insights._rows(_conn_yield(self.COWS[:4] + [("b3", 390, "1", "B", 11.0, 93.0)]), 1, "암", [2025]), None, None, None)
-        self.assertEqual((yc["has_data"], yc["c_count"], yc["diff"], yc["c_items"]), (True, 0, None, []))
-
-    def test_too_few_points(self):
-        yc = insights.yield_cause(insights._rows(_conn_yield(self.COWS[:4]), 1, "암", [2025]), 13.1, 96.3, 380.5)
-        self.assertEqual((yc["has_data"], yc["n"], yc["min_n"]), (False, 4, 5))
-
-    def test_attached_to_build(self):
-        national_stats._cache.update(at=0.0, stats=None, source=None)
-        ins = shipments.build(_conn_yield(self.COWS), 1, None, "암")["insights"]
-        self.assertTrue(ins["yield_cause"]["has_data"])
-        self.assertEqual(ins["yield_cause"]["national"]["ribeye"], 88.8)       # 전국 암소 2025 단면적(기본값)
-
-
 class SummaryTest(unittest.TestCase):
     VALUES = {"carcass_weight": 385.0, "bms": 5.8, "ribeye": 90.0, "backfat": 12.0, "q1plus": 50.0, "c_grade": 16.7, "month_age": 60.0}
     NAT = {"carcass_weight": 377.3, "bms": 4.7, "ribeye": 88.8, "backfat": 12.9, "q1plus": 36.9, "c_grade": 19.2, "month_age": 53.2}
@@ -142,26 +97,6 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual([x["key"] for x in s["kpis"]], ["bms", "carcass_weight", "q1plus", "month_age"])
         self.assertEqual((k["month_age"]["diff"], k["month_age"]["good"]), (6.8, False))
         self.assertEqual((k["carcass_weight"]["diff"], k["carcass_weight"]["good"]), (7.7, True))
-
-    def test_low_backfat_flag_moves_sentence_to_watch(self):
-        # 도체중·등심이 전국보다 낮고 등지방도 낮으면 표는 등지방을 '개선필요'로 판정한다 → 요약도 '잘된 점'에 넣지 않는다(쪽 안에서 어긋나면 설명이 막힘)
-        v = {"carcass_weight": 370.0, "bms": 5.5, "ribeye": 90.0, "backfat": 11.0}
-        n = {"carcass_weight": 390.0, "bms": 5.0, "ribeye": 96.0, "backfat": 13.0}
-        plain = insights.summary(v, n, {"has_data": False}, None)
-        self.assertIn("등지방두께가 전국보다 2.0 mm 낮습니다.", plain["good"])               # 플래그가 없으면 예전처럼 잘된 점
-        flagged = insights.summary(v, n, {"has_data": False}, None, low_backfat=True)
-        self.assertFalse([t for t in flagged["good"] if "등지방" in t])
-        self.assertIn("등지방두께가 전국보다 2.0 mm 낮고, 도체중·등심단면적도 전국보다 낮습니다.", flagged["watch"])
-
-    def test_build_passes_the_comparison_flag(self):
-        # 시험 자료: 도체중·등심이 전국보다 낮고 등지방도 낮은 농가 → 비교표 등지방 '개선필요', 요약은 보완할 점으로
-        national_stats._cache.update(at=0.0, stats=None, source=None)
-        cows = [(f"x{i}", 300, "1", "B", 8.0, 70.0) for i in range(6)]
-        d = shipments.build(_conn_yield(cows), 1, None, "암")
-        bf = [c for c in d["comparison"] if c["item"].startswith("등지방")][0]
-        self.assertEqual(bf["diagnosis"], "개선필요")
-        self.assertFalse([t for t in d["insights"]["summary"]["good"] if "등지방" in t])
-        self.assertTrue([t for t in d["insights"]["summary"]["watch"] if "등지방" in t])
 
     def test_all_good_gives_keep_message(self):
         s = insights.summary({"bms": 6.0}, {"bms": 5.0}, {"has_data": False}, None)
