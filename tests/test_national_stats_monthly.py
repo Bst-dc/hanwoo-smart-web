@@ -135,12 +135,27 @@ class FetchAndMergeTest(unittest.TestCase):
         self.assertEqual(merged["거세"]["BMS"][2026], 7.1)            # 예전에는 수동 보정 6.5 가 KOSIS 값을 눌렀다
 
     def test_baseline_matches_the_verified_kosis_values(self):
-        # 2026-12-11 KOSIS 월별 두수 가중 평균 (거세 도체중 2023 472.2, 암 등심 2025 94.7 등)
-        self.assertEqual(ns.BASELINE["거세"]["도체중"], {2023: 472.2, 2024: 475.8, 2025: 481.8, 2026: 490.4})
-        self.assertEqual(ns.BASELINE["암"]["단면적"], {2023: 91.0, 2024: 92.5, 2025: 94.7, 2026: 95.9})
+        # 2023~2025 도체성적 4개는 통계연보(판정 전체), 2026 은 KOSIS 상세분석 월별 두수 가중 평균
+        self.assertEqual(ns.BASELINE["거세"]["도체중"], {2023: 467.0, 2024: 470.6, 2025: 478.1, 2026: 490.4})
+        self.assertEqual(ns.BASELINE["암"]["단면적"], {2023: 86.3, 2024: 87.2, 2025: 88.8, 2026: 95.9})
         self.assertEqual(ns.BASELINE["거세"]["BMS"][2026], 6.6)
         self.assertEqual(ns.BASELINE["암"]["grade_yield"][2026], {"A": 31.0, "B": 50.2, "C": 18.6})      # 예전에는 비어 있었다
 
+    def test_yearbook_wins_over_kosis_for_2023_to_2025_carcass(self):
+        # 사용자 결정(2026-12-14): 2023~2025 도체중·BMS·등지방·등심은 연보, 그 밖(2026·등급)은 KOSIS
+        live = {"거세": {"도체중": {2024: 475.8, 2026: 491.0}, "단면적": {2025: 105.2}, "BMS": {2023: 6.6},
+                        "등지방": {2025: 12.2}, "grade_quality": {2025: {"1+이상": 71.3}}},
+                "암": {"단면적": {2025: 94.7, 2026: 96.0}}}
+        merged = ns.merge(ns.BASELINE, live)
+        self.assertEqual(merged["거세"]["도체중"][2024], 470.6)
+        self.assertEqual(merged["거세"]["단면적"][2025], 100.3)
+        self.assertEqual(merged["거세"]["BMS"][2023], 6.2)
+        self.assertEqual(merged["거세"]["등지방"][2025], 12.4)
+        self.assertEqual(merged["암"]["단면적"][2025], 88.8)
+        self.assertEqual(merged["거세"]["도체중"][2026], 491.0)          # 2026 은 KOSIS 그대로
+        self.assertEqual(merged["암"]["단면적"][2026], 96.0)
+        self.assertEqual(merged["거세"]["grade_quality"][2025], {"1+이상": 71.3})   # 등급은 KOSIS 그대로
+        self.assertEqual(ns.YEARBOOK["암"]["도체중"], {2023: 366.1, 2024: 371.0, 2025: 377.3})
 
 if __name__ == "__main__":
     unittest.main()

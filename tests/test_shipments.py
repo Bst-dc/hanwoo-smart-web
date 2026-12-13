@@ -73,10 +73,10 @@ class ShipmentsTest(unittest.TestCase):
         self.assertEqual(len(d["records"]), 5)       # 개체별 성적표는 여전히 전체 누적(2024·2025, 암소 포함)
         c = {r["item"]: r for r in d["comparison"]}
         # 2025 거세 s3(500,BMS7,110,12,1+,B,31)·s4(480,BMS3,96,16,2,C,33)의 손계산 평균
-        self.assertEqual(c["도체중 (kg)"], {"item": "도체중 (kg)", "farm": "490.0", "national": "481.8", "diff": "8.2", "diagnosis": "우수 (▲)"})       # 전국 2025 거세 도체중 = KOSIS 월별 두수 가중평균
-        self.assertEqual((c["근내지방도 (BMS)"]["farm"], c["근내지방도 (BMS)"]["national"], c["근내지방도 (BMS)"]["diff"]), ("5.0", "6.6", "-1.6"))
-        self.assertEqual((c["등심단면적 (㎠)"]["farm"], c["등심단면적 (㎠)"]["national"], c["등심단면적 (㎠)"]["diagnosis"]), ("103.0", "105.2", "미흡 (▼)"))   # 전국이 더 큼
-        self.assertEqual((c["등지방두께 (mm)"]["diff"], c["등지방두께 (mm)"]["diagnosis"]), ("1.8", "과비주의 (과다)"))   # 14.0 − 12.2, +1.0 초과
+        self.assertEqual(c["도체중 (kg)"], {"item": "도체중 (kg)", "farm": "490.0", "national": "478.1", "diff": "11.9", "diagnosis": "우수 (▲)"})       # 전국 2025 거세 도체중 = 통계연보
+        self.assertEqual((c["근내지방도 (BMS)"]["farm"], c["근내지방도 (BMS)"]["national"], c["근내지방도 (BMS)"]["diff"]), ("5.0", "6.3", "-1.3"))
+        self.assertEqual((c["등심단면적 (㎠)"]["farm"], c["등심단면적 (㎠)"]["national"], c["등심단면적 (㎠)"]["diagnosis"]), ("103.0", "100.3", "우수 (▲)"))   # 농가가 더 큼(연보 100.3)
+        self.assertEqual((c["등지방두께 (mm)"]["diff"], c["등지방두께 (mm)"]["diagnosis"]), ("1.6", "과비주의 (과다)"))   # 14.0 − 12.4, +1.0 초과
         self.assertEqual((c["1+이상 출현율 (%)"]["farm"], c["1+이상 출현율 (%)"]["diagnosis"]), ("50.0", "개선필요"))
         self.assertEqual((c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("33.3", "개선필요 (▲)"))
         self.assertEqual((c["출하월령 (개월)"]["diff"], c["출하월령 (개월)"]["diagnosis"]), ("0.3", "지연출하"))
@@ -100,7 +100,7 @@ class ShipmentsTest(unittest.TestCase):
 
     def test_profit_uses_weight_gap_times_21000_truncated(self):
         d = self.build(1)
-        per_head = int((490.0 - 481.8) * 21000)      # 가장 최근 연도(2025) 거세우 2두 기준 (전국 481.8)
+        per_head = int((490.0 - 478.1) * 21000)      # 가장 최근 연도(2025) 거세우 2두 기준 (전국 478.1, 연보)
         self.assertEqual(d["profit"], {"available": True, "per_head": per_head, "total": per_head * 2})
 
     def test_records_include_every_gender_newest_first(self):
@@ -111,7 +111,7 @@ class ShipmentsTest(unittest.TestCase):
     def test_recent_trend_series_and_table(self):
         t = self.build(1)["trend"]
         self.assertEqual(t["years"], [2024, 2025])
-        self.assertEqual(t["series"]["carcass_weight"], {"farm": [410.0, 490.0], "national": [475.8, 481.8]})
+        self.assertEqual(t["series"]["carcass_weight"], {"farm": [410.0, 490.0], "national": [470.6, 478.1]})
         self.assertEqual(t["table"][0]["year"], 2024)
         self.assertEqual(t["table"][0]["farm"][0], "410.0")
         self.assertEqual(t["table"][1]["national"][4], "71.3")              # 2025 전국 1+이상
@@ -121,13 +121,13 @@ class ShipmentsTest(unittest.TestCase):
         d = self.build(1, year=2025)
         self.assertEqual((d["total_count"], d["national_year"]), (2, 2025))
         w = d["comparison"][0]
-        self.assertEqual((w["farm"], w["national"], w["diff"], w["diagnosis"]), ("490.0", "481.8", "8.2", "우수 (▲)"))
+        self.assertEqual((w["farm"], w["national"], w["diff"], w["diagnosis"]), ("490.0", "478.1", "11.9", "우수 (▲)"))
         self.assertEqual(len(d["records"]), 3)                               # 그해 거세 2 + 암 1
 
     def test_cows_selected_explicitly(self):
         d = self.build(1, year=2025, gender="암")
         self.assertEqual((d["cmp_gender"], d["gender_forced"], d["total_count"]), ("암", False, 1))
-        self.assertEqual(d["comparison"][0]["national"], "385.4")
+        self.assertEqual(d["comparison"][0]["national"], "377.3")
         self.assertEqual([r["animal_no"] for r in d["records"]], ["c1"])
 
     def test_farm_without_steers_falls_back_to_cows(self):

@@ -60,7 +60,7 @@ class NationalStatsTest(unittest.TestCase):
         stats, source = national_stats.get()
         self.assertEqual(source["kosis"], "baseline")
         self.assertEqual(stats["거세"]["BMS"][2026], 6.6)
-        self.assertEqual(stats["암"]["도체중"][2025], 385.4)
+        self.assertEqual(stats["암"]["도체중"][2025], 377.3)
 
 
 def _seed(conn):
@@ -119,7 +119,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(t["years"], [2023, 2024, 2025, 2026])
         s = t["genders"]["거세"]["series"]["carcass_weight"]
         self.assertEqual(s["farm"], [None, None, 475.0, None])
-        self.assertEqual(s["national"], [472.2, 475.8, 481.8, 490.4])
+        self.assertEqual(s["national"], [467.0, 470.6, 478.1, 490.4])
         self.assertEqual(t["genders"]["거세"]["series"]["bms"]["national"][3], 6.6)        # KOSIS 월별 실제값(예전 수동 보정 6.5)
         cow = t["genders"]["암"]
         self.assertEqual(cow["series"]["c_grade"]["farm"], [None, None, None, 0.0])
@@ -135,7 +135,7 @@ class DashboardTest(unittest.TestCase):
 
     def test_compare_has_national_weighted_by_shipment_years(self):
         c = {r["gender"]: r for r in self.d["compare"]}
-        self.assertEqual(c["거세"]["national"]["carcass_weight"], 481.8)      # 거세 4두 모두 2025년 출하
+        self.assertEqual(c["거세"]["national"]["carcass_weight"], 478.1)      # 거세 4두 모두 2025년 출하
         self.assertEqual(c["거세"]["national"]["q1plus"], 71.3)
         self.assertEqual(c["암"]["national"]["carcass_weight"], 391.8)         # 암 2두 모두 2026년 출하
         self.assertEqual(set(c["수"]["national"].values()), {None})            # 수소는 전국 통계 없음
