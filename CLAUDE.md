@@ -96,7 +96,11 @@ CONSULTING_LOCAL_ONLY=1 DATABASE_URL= <venv>/Scripts/python -m unittest discover
 ## 외부 연동
 
 - **축평원 eKAPE OpenAPI**(`api/services/ekape.py`): 출하성적.
-- **KOSIS**(`api/national_stats.py`): 전국 평균.
+- **KOSIS**(`api/national_stats.py`): 전국 평균. **월별**(`prdSe=M`) 자료를 받아 연도별로 모은다(2026-12-11).
+  - 연간(`prdSe=Y`) 호출은 2011년까지만 준다 — 2011년부터는 월별로만 집계된다. 그래서 예전에는 2023년 이후 값이 모두 고정값이었다.
+  - 표: 도체성적 상세 `DT_APGS_011`(도체중·근내지방·등지방·등심면적·두수·경락단가), 등급 판정 두수 `DT_APGS_002`. 등급 비율 `DT_APGS_003`(%)은 대조용.
+  - 도체성적은 월 평균을 월 도축 두수로 가중해 연 평균, 등급은 월별 두수를 합쳐 비율. 지난 해는 12개월이 다 있어야 쓰고 올해는 있는 달만(누계).
+  - 못 받을 때 쓰는 고정값(`BASELINE`)도 같은 값으로 맞춰 두었다. 출하월령은 KOSIS 표에 없어 예전 값 그대로.
 - **Anthropic Claude**(`api/services/ai_report.py`): AI 리포트. 근거 자료는 두 가지다.
   - `knowledge/*.md`(전문자료, 주 근거): `build_knowledge.py` 로 `reference/원본PDF/` 에서 뽑는다. 자료가 바뀔 때만 손으로 돌리고, 새로 뽑은 파일은 비공개 저장소 `knowledge/` 에 올린다. 서버는 거기서 읽는다.
   - `한우노트/`(옵시디언 보관함, 보조 근거): 전문자료와 어긋나면 전문자료가 우선이다. 고친 뒤 `python tools/sync_notes.py` 로 미리보기를 하고, `--run` 으로 비공개 저장소에 올린다. 서버는 10분 안에 읽는다.

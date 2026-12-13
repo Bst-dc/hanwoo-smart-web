@@ -81,16 +81,16 @@ class DataTest(unittest.TestCase):
         self.assertEqual((s["total_count"], s["avg_weight"], s["avg_bms"], s["rate_1plus_above"], s["rate_c_grade"]), (2, 470.0, 6.5, 50.0, 50.0))
         y = g["거세우"]["yearly_breakdown"]
         self.assertEqual([r["year"] for r in y], [2025])
-        self.assertEqual(y[0]["carcass_weight_kg"], {"농가": 470.0, "전국": 478.1})
+        self.assertEqual(y[0]["carcass_weight_kg"], {"농가": 470.0, "전국": 481.8})
         self.assertEqual(y[0]["grade_quality_pct"]["농가"], {"1++": 50.0, "1+": 0.0, "1": 50.0, "2": 0.0, "3": 0.0, "1+이상": 50.0})
         self.assertEqual(y[0]["grade_yield_pct"]["농가"], {"A": 50.0, "B": 0.0, "C": 50.0})
-        self.assertEqual(g["암소"]["yearly_breakdown"][0]["grade_yield_pct"]["전국"], None)   # 암소 2026 육량 전국 통계 없음
+        self.assertEqual(g["암소"]["yearly_breakdown"][0]["grade_yield_pct"]["전국"], {"A": 31.0, "B": 50.2, "C": 18.6})   # 암소 2026 육량 전국 — KOSIS 월별 누계(예전에는 비어 있었다)
 
     def test_profit_estimate_with_fixed_prices(self):
         p = report_data.profit_estimate(self.conn, 1, "거세", STATS, prices={})
         # 농가: 470kg × (23038 + 18165)/2,  전국 2026: 490.4kg × Σ(등급단가 × 비율)
         farm = 470.0 * (23038 + 18165) / 2
-        nat_kg = 23038 * .455 + 19590 * .287 + 18165 * .19 + 14969 * .061 + 12735 * .008
+        nat_kg = 23038 * .462 + 19590 * .284 + 18165 * .186 + 14969 * .06 + 12735 * .007      # 전국 2026 거세 육질 비율(KOSIS 월별)
         nat = 490.4 * nat_kg
         self.assertEqual(p["farm_revenue_per_head_est"], int(round(farm)))
         self.assertEqual(p["national_revenue_per_head_est"], int(round(nat)))
