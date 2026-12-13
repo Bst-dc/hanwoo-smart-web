@@ -126,7 +126,7 @@ class YieldCauseTest(unittest.TestCase):
         national_stats._cache.update(at=0.0, stats=None, source=None)
         ins = shipments.build(_conn_yield(self.COWS), 1, None, "암")["insights"]
         self.assertTrue(ins["yield_cause"]["has_data"])
-        self.assertEqual(ins["yield_cause"]["national"]["ribeye"], 88.8)       # 전국 암소 2025 단면적(기본값)
+        self.assertEqual(ins["yield_cause"]["national"]["ribeye"], 88.8)       # 전국 암소 2025 단면적(통계연보)
 
 
 class FactorSplitTest(unittest.TestCase):
@@ -254,9 +254,9 @@ class AttachedToShipmentsTest(unittest.TestCase):
             grade_quality, grade_yield) VALUES (1, 'old', '암', '2024-05-01', 2024, 250, 2, '2', 'C')""")
         ins = shipments.build(conn, 1, None, "암")["insights"]
         self.assertEqual((ins["years"], ins["n"], ins["grades"]["quality"][3]["count"]), ([2024, 2025], 7, 1))
-        # 암소 전국 1+이상: 2024 35.4, 2025 36.9 → 36.15 → 36.1 (반올림은 파이썬 round) / 도체중 371.0·377.3 → 374.2
+        # 암소 전국 1+이상: 2024 35.4, 2025 36.9 → 36.15 → 36.1 (반올림은 파이썬 round) / 도체중 371.0·377.3(연보) → 374.1
         self.assertEqual(ins["grades"]["nat_q1plus"], round((35.4 + 36.9) / 2, 1))
-        self.assertEqual(ins["spread"]["weight"]["national"], round((371.0 + 377.3) / 2, 1))
+        self.assertEqual(ins["spread"]["weight"]["national"], round((371.0 + 377.3) / 2, 1))      # 전국 암소 도체중 2024·2025 (통계연보)
         by = {b["year"]: b for b in ins["grades"]["by_year"]}
         self.assertEqual((by[2024]["n"], by[2024]["quality"][3]["rate"], by[2024]["nat_q1plus"]), (1, 100.0, 35.4))
         self.assertEqual(ins["spread"]["bottom"][0]["year"], 2024)

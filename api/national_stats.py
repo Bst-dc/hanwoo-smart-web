@@ -1,8 +1,15 @@
 """전국 한우 도체성적 평균 — 기존 앱(streamlit_app.py 3번 구역 NATIONAL_STATS)과 같은 규칙.
 
-1. 기본값(BASELINE): 축평원·통계청 자료를 옮겨 둔 고정값.
-2. KOSIS 통계청 API 로 받은 최신 값이 있으면 같은 연도·지표를 덮어쓰고 없는 지표는 추가한다 (24시간 캐시).
-3. 사용자 수동 보정: 2026년 거세우 BMS = 6.5 (요청사항).
+1. KOSIS 통계청 API(축산물품질평가원 등급판정통계)에서 **월별**(prdSe=M) 자료를 받아 연도별 평균을 만든다 (24시간 캐시).
+   - 2011년까지는 연간, 2011년부터는 월별로만 집계되므로 연간(prdSe=Y)으로 부르면 2011년 이후를 받을 수 없다(2026-12-11 확인).
+   - 도체중·근내지방(BMS)·등지방·등심면적은 월 평균을 **월 도축 두수로 가중**해 연 평균을 낸다. 등급 비율은 월별 판정 두수를 합쳐 계산한다.
+   - 지난 연도는 12개월이 다 있어야 쓰고, 가장 최근 연도는 있는 달만으로 누계를 낸다(예: 2026년 1~10월).
+   - 주의: 도체성적 표(DT_APGS_011 '상세분석')는 판정한 소 전체가 아니라 일부만 담는다(2025년 거세 약 23%, 암 약 12%).
+     그래서 도체중·BMS·등심면적이 통계연보(판정 전체)보다 조금 높다. 등급 비율 표(DT_APGS_002)는 판정 전체 기준이다.
+     KOSIS 에는 판정 전체의 도체성적 표가 없다. 사용자 결정(2026-12-14)으로 2023~2025 의 도체중·BMS·등지방·등심은
+     통계연보 값(YEARBOOK)을 쓰고, 연보가 없는 해(2026 등)는 KOSIS 상세분석 값을 쓴다.
+2. 기본값(BASELINE): KOSIS 를 못 받을 때 쓰는 고정값. 2023~2025 도체성적은 연보, 나머지는 2026-12-11 KOSIS 월별 값.
+   출하월령은 KOSIS 표에 없어서 예전 고정값 그대로다(2026은 2025 값).
 
 기존 앱은 KOSIS 호출이 실패해도 말없이 기본값으로 넘어갔다. 여기서는 실패 이유를 기록(logging)하고,
 화면이 "지금 보이는 전국 평균이 기본값인지 KOSIS 최신값인지" 알 수 있게 source 를 돌려준다.
@@ -19,98 +26,164 @@ from . import config
 
 log = logging.getLogger("consulting.national")
 
+# 통계연보(판정 전체) 도체성적. 사용자 결정(2026-12-14)으로 2023~2025 의 이 네 지표는 KOSIS 상세분석 값 대신 이것을 쓴다.
+# KOSIS 상세분석 표는 판정한 소의 일부만 담아 도체중·등심·BMS 가 조금 높게 나온다. 2026 은 연보가 없어 KOSIS 값을 쓴다.
+YEARBOOK = {
+    "거세": {
+        "도체중": {2023: 467.0, 2024: 470.6, 2025: 478.1},
+        "BMS": {2023: 6.2, 2024: 6.2, 2025: 6.3},
+        "등지방": {2023: 12.7, 2024: 12.3, 2025: 12.4},
+        "단면적": {2023: 97.7, 2024: 97.6, 2025: 100.3},
+    },
+    "암": {
+        "도체중": {2023: 366.1, 2024: 371.0, 2025: 377.3},
+        "BMS": {2023: 4.5, 2024: 4.6, 2025: 4.7},
+        "등지방": {2023: 13.0, 2024: 12.7, 2025: 12.9},
+        "단면적": {2023: 86.3, 2024: 87.2, 2025: 88.8},
+    },
+}
+
+# 못 받을 때 쓰는 값. 2023~2025 도체성적은 YEARBOOK 과 같고, 2026 도체성적과 등급 비율은 2026-12-11 KOSIS 월별 자료(두수 가중 평균).
+# 출하월령은 KOSIS 표에 없어 예전 고정값 그대로.
 BASELINE = {
     "거세": {
         "도체중": {2023: 467.0, 2024: 470.6, 2025: 478.1, 2026: 490.4},
-        "BMS": {2023: 6.2, 2024: 6.2, 2025: 6.3, 2026: 7.0},
+        "BMS": {2023: 6.2, 2024: 6.2, 2025: 6.3, 2026: 6.6},
         "등지방": {2023: 12.7, 2024: 12.3, 2025: 12.4, 2026: 12.5},
-        "단면적": {2023: 97.7, 2024: 97.6, 2025: 100.3, 2026: 106.7},
+        "단면적": {2023: 97.7, 2024: 97.6, 2025: 100.3, 2026: 107.1},
         "출하월령": {2023: 31.1, 2024: 31.6, 2025: 31.7, 2026: 31.7},
         "grade_quality": {
-            2023: {"1++": 39.1, "1+": 30.0, "1": 22.1, "2": 7.9, "3": 0.9, "1+이상": 69.1},
-            2024: {"1++": 39.1, "1+": 29.8, "1": 22.1, "2": 8.2, "3": 0.9, "1+이상": 68.9},
+            2023: {"1++": 39.1, "1+": 30.0, "1": 22.1, "2": 7.9, "3": 0.8, "1+이상": 69.1},
+            2024: {"1++": 39.1, "1+": 29.8, "1": 22.1, "2": 8.2, "3": 0.8, "1+이상": 68.9},
             2025: {"1++": 41.5, "1+": 29.9, "1": 20.7, "2": 7.1, "3": 0.8, "1+이상": 71.3},
-            2026: {"1++": 45.5, "1+": 28.7, "1": 19.0, "2": 6.1, "3": 0.8, "1+이상": 74.2},
+            2026: {"1++": 46.2, "1+": 28.4, "1": 18.6, "2": 6.0, "3": 0.7, "1+이상": 74.7},
         },
         "grade_yield": {
             2023: {"A": 29.3, "B": 50.9, "C": 19.7},
             2024: {"A": 32.2, "B": 49.0, "C": 18.8},
             2025: {"A": 33.6, "B": 49.6, "C": 16.7},
-            2026: {"A": 33.3, "B": 50.1, "C": 16.5},
+            2026: {"A": 34.1, "B": 49.8, "C": 16.0},
         },
     },
     "암": {
-        "도체중": {2023: 366.1, 2024: 371.0, 2025: 377.3, 2026: 393.1},
+        "도체중": {2023: 366.1, 2024: 371.0, 2025: 377.3, 2026: 391.8},
         "BMS": {2023: 4.5, 2024: 4.6, 2025: 4.7, 2026: 5.0},
-        "등지방": {2023: 13.0, 2024: 12.7, 2025: 12.9, 2026: 13.1},
-        "단면적": {2023: 86.3, 2024: 87.2, 2025: 88.8, 2026: 96.3},
+        "등지방": {2023: 13.0, 2024: 12.7, 2025: 12.9, 2026: 13.2},
+        "단면적": {2023: 86.3, 2024: 87.2, 2025: 88.8, 2026: 95.9},
         "출하월령": {2023: 55.7, 2024: 53.4, 2025: 53.2, 2026: 53.2},
         "grade_quality": {
-            2023: {"1++": 12.2, "1+": 19.9, "1": 27.2, "2": 26.2, "3": 14.6, "1+이상": 32.1},
-            2024: {"1++": 14.7, "1+": 20.7, "1": 27.5, "2": 24.6, "3": 12.6, "1+이상": 35.4},
-            2025: {"1++": 15.4, "1+": 21.5, "1": 27.4, "2": 23.7, "3": 12.0, "1+이상": 36.9},
-            2026: {"1++": 16.4, "1+": 22.1, "1": 28.1, "2": 22.7, "3": 10.6, "1+이상": 38.5},
+            2023: {"1++": 12.2, "1+": 19.9, "1": 27.2, "2": 26.2, "3": 14.2, "1+이상": 32.1},
+            2024: {"1++": 14.7, "1+": 20.7, "1": 27.5, "2": 24.6, "3": 12.2, "1+이상": 35.4},
+            2025: {"1++": 15.4, "1+": 21.5, "1": 27.4, "2": 23.7, "3": 11.7, "1+이상": 36.9},
+            2026: {"1++": 16.8, "1+": 22.0, "1": 28.2, "2": 22.4, "3": 10.4, "1+이상": 38.8},
         },
-        # 2026년은 아직 확정 통계연보가 없어(연중 진행형) 비워 둠.
         "grade_yield": {
             2023: {"A": 26.6, "B": 52.6, "C": 20.4},
             2024: {"A": 28.7, "B": 51.3, "C": 19.6},
             2025: {"A": 29.1, "B": 51.3, "C": 19.2},
+            2026: {"A": 31.0, "B": 50.2, "C": 18.6},
         },
     },
 }
 
-MANUAL_BMS_2026_STEER = 6.5
-
 
 # ---------- KOSIS 응답 해석 (외부 호출과 분리해서 시험할 수 있게 순수 함수로 둔다) ----------
+GENDERS = ("거세", "암", "수")
+
+
+def _period(row) -> str:
+    """PRD_DE 글자. 연간 'YYYY' 또는 월별 'YYYYMM' 이 아니면 빈 글자."""
+    prd = str(row.get("PRD_DE") or "").strip()
+    return prd if prd.isdigit() and len(prd) in (4, 6) else ""
+
+
+def _usable_years(months_by_year: dict, latest_year: int) -> set:
+    """월별 자료에서 쓸 연도: 12개월이 다 있는 해 + 가장 최근 해(있는 달만으로 누계)."""
+    return {y for y, ms in months_by_year.items() if len(ms) >= 12 or y == latest_year}
+
+
 def parse_detail(rows) -> dict:
-    """도체성적 상세(도체중·근내지방·등지방·등심면적) 행 → {성별: {지표: {연도: 값}}}"""
-    out = {"거세": {}, "암": {}, "수": {}}
+    """도체성적 상세(도체중·근내지방·등지방·등심면적 + 두수) 행 → {성별: {지표: {연도: 값}}}
+
+    연간 행(PRD_DE=YYYY)은 그대로 쓰고, 월별 행(YYYYMM)은 월 평균을 **월 도축 두수로 가중**해 연 평균을 낸다.
+    """
+    out = {g: {} for g in GENDERS}
     metric_map = {"도체중": "도체중", "근내지방": "BMS", "등지방": "등지방", "등심면적": "단면적"}
+    monthly: dict = {g: {} for g in GENDERS}                   # 성별 → {YYYYMM: {"두수": n, 지표: 값}}
     for row in rows:
         if row.get("C1_NM") != "한우":
             continue
-        gender = row.get("C2_NM")
-        if gender not in out:
+        gender, prd, metric = row.get("C2_NM"), _period(row), row.get("C3_NM")
+        if gender not in out or not prd:
             continue
-        metric = row.get("C3_NM")
         try:
-            year = int(row.get("PRD_DE"))
-            val = float(row.get("DT", 0))
+            val = float(row.get("DT"))
         except (TypeError, ValueError):
             continue
-        if metric in metric_map:
-            out[gender].setdefault(metric_map[metric], {})[year] = round(val, 1)
+        if len(prd) == 4:                                       # 연간 행
+            if metric in metric_map:
+                out[gender].setdefault(metric_map[metric], {})[int(prd)] = round(val, 1)
+        elif metric == "두수":
+            monthly[gender].setdefault(prd, {})["두수"] = val
+        elif metric in metric_map:
+            monthly[gender].setdefault(prd, {})[metric_map[metric]] = val
+    all_years = {int(m[:4]) for g in monthly.values() for m in g}
+    if all_years:
+        latest = max(all_years)
+        for gender, months in monthly.items():
+            by_year: dict = {}
+            for m in months:
+                by_year.setdefault(int(m[:4]), []).append(m)
+            for year in _usable_years(by_year, latest):
+                for metric in metric_map.values():
+                    num = den = 0.0
+                    for m in by_year[year]:
+                        v, heads = months[m].get(metric), months[m].get("두수")
+                        if v is None or not heads or heads <= 0:
+                            continue
+                        num += v * heads
+                        den += heads
+                    if den > 0:
+                        out[gender].setdefault(metric, {})[year] = round(num / den, 1)
     return out
 
 
 def parse_grades(rows) -> dict:
-    """등급별 판정 두수 행 → {성별: {"grade_quality": {연도: {...}}, "grade_yield": {연도: {...}}}}"""
+    """등급별 판정 두수 행 → {성별: {"grade_quality": {연도: {...}}, "grade_yield": {연도: {...}}}}
+
+    연간(YYYY)·월별(YYYYMM) 행을 받는다. 같은 연도의 두수를 모두 합쳐 출현율(%)을 낸다. 월별은 지난 연도는 12개월이 다 있어야 쓴다.
+    """
     counts: dict = {}
+    months_seen: dict = {g: {} for g in GENDERS}                # 성별 → {연도: {달}} (월별 행만)
     for row in rows:
         if row.get("C1_NM") != "한우":
             continue
-        gender = row.get("C2_NM")
-        if gender not in ("거세", "암", "수"):
+        gender, prd = row.get("C2_NM"), _period(row)
+        if gender not in GENDERS or not prd:
             continue
         try:
-            year = int(row.get("PRD_DE"))
-            val = float(row.get("DT", 0))
+            val = float(row.get("DT"))
         except (TypeError, ValueError):
             continue
+        year = int(prd[:4])
+        if len(prd) == 6:
+            months_seen[gender].setdefault(year, set()).add(prd)
         grade = row.get("C3_NM") or ""
-        by_gender = counts.setdefault(year, {"거세": {}, "암": {}, "수": {}})[gender]
+        by_gender = counts.setdefault(year, {g: {} for g in GENDERS})[gender]
         if grade == "전체":
-            by_gender["total"] = val
+            by_gender["total"] = by_gender.get("total", 0) + val
         elif len(grade) >= 2 and grade not in ("등외", "D"):
-            q_grade, y_grade = grade[:-1], grade[-1]        # "1++A" → "1++", "A"
+            q_grade, y_grade = grade[:-1], grade[-1]            # "1++A" → "1++", "A"
             by_gender[q_grade] = by_gender.get(q_grade, 0) + val
             by_gender[y_grade] = by_gender.get(y_grade, 0) + val
 
-    out = {"거세": {}, "암": {}, "수": {}}
+    latest_monthly = max((y for g in months_seen.values() for y in g), default=None)
+    out = {g: {} for g in GENDERS}
     for year, genders in counts.items():
         for gender, c in genders.items():
+            monthly = months_seen[gender].get(year)
+            if monthly is not None and not (len(monthly) >= 12 or year == latest_monthly):
+                continue                                         # 12개월이 안 되는 지난 연도는 쓰지 않는다
             total = c.get("total", 0)
             if total <= 0:
                 continue
@@ -122,7 +195,7 @@ def parse_grades(rows) -> dict:
 
 
 def merge(baseline: dict, live: dict | None) -> dict:
-    """기본값 위에 KOSIS 값을 덮어쓰고(같은 연도) 없는 지표는 추가한 뒤, 수동 보정을 적용한 새 사본을 돌려준다."""
+    """기본값 위에 KOSIS 값을 덮어쓰고(같은 연도) 없는 지표는 추가한 새 사본을 돌려준다. (거세 2026 BMS 수동 보정 6.5 는 KOSIS 실제 6.6 을 받게 되어 없앴다.)"""
     merged = copy.deepcopy(baseline)
     for gender, metrics in (live or {}).items():
         if gender not in merged:
@@ -132,38 +205,43 @@ def merge(baseline: dict, live: dict | None) -> dict:
                 merged[gender][metric].update(years_data)
             else:
                 merged[gender][metric] = years_data
-    if "BMS" in merged.get("거세", {}):
-        merged["거세"]["BMS"][2026] = MANUAL_BMS_2026_STEER
+    for gender, metrics in YEARBOOK.items():                        # 연보가 있는 해는 연보가 이긴다
+        for metric, years_data in metrics.items():
+            merged.setdefault(gender, {}).setdefault(metric, {}).update(years_data)
     return merged
 
 
 # ---------- KOSIS 호출 ----------
 _KOSIS_URL = ("https://kosis.kr/openapi/Param/statisticsParameterData.do?method=getList&apiKey={key}&itmId={item}"
-              "&objL1=ALL&objL2=ALL&objL3=ALL&objL4=&objL5=&objL6=&objL7=&objL8=&format=json&jsonVD=Y&prdSe=Y&newEstPrdCnt=10"
+              "&objL1=ALL&objL2=ALL&objL3=ALL&objL4=&objL5=&objL6=&objL7=&objL8=&format=json&jsonVD=Y&prdSe=M&newEstPrdCnt={cnt}"
               "&outputFields=TBL_NM+OBJ_NM+NM+ITM_NM+UNIT_NM+PRD_SE+PRD_DE+LST_CHN_DE+&orgId=323&tblId={tbl}")
+MONTHS = 60          # 최근 60개월(5년)을 받아 연도별로 모은다
+KOSIS_TIMEOUT = 15   # 월별 60개월 응답은 연간보다 크다(정상은 두 표 합쳐 4~5초). 느릴 때 요청이 오래 붙잡히지 않게 15초에서 끊는다
 
 
 def _get_json(url: str):
-    with urllib.request.urlopen(url, timeout=10) as res:
+    with urllib.request.urlopen(url, timeout=KOSIS_TIMEOUT) as res:
         return json.loads(res.read().decode("utf-8"))
 
 
 def fetch_live(key: str) -> tuple[dict, list[str]]:
-    """KOSIS 에서 두 표를 받아 {성별: {지표: ...}} 로 돌려준다. 실패한 부분은 빼고 이유를 목록으로 같이 돌려준다."""
+    """KOSIS 에서 월별 두 표를 받아 {성별: {지표: ...}} 로 돌려준다. 실패한 부분은 빼고 이유를 목록으로 같이 돌려준다."""
     live: dict = {}
     problems: list[str] = []
     for label, item, tbl, parser in (("도체성적 상세", "13103112721T1+", "DT_APGS_011", parse_detail),
                                      ("등급 판정 두수", "13103112713T1+", "DT_APGS_002", parse_grades)):
         try:
-            rows = _get_json(_KOSIS_URL.format(key=key, item=item, tbl=tbl))
+            rows = _get_json(_KOSIS_URL.format(key=key, item=item, tbl=tbl, cnt=MONTHS))
             if not isinstance(rows, list):
                 raise ValueError(f"예상과 다른 응답: {str(rows)[:120]}")      # 키 오류 등은 {"err": ...} 로 온다
             parsed = parser(rows)
+            if not any(parsed.get(g) for g in GENDERS):
+                raise ValueError("한우 거세·암 행이 하나도 없음")
             for gender, metrics in parsed.items():
                 live.setdefault(gender, {}).update(metrics)
         except Exception as e:  # noqa: BLE001 — 외부 서비스 오류는 화면을 막지 않고 기본값으로 넘어가되 이유를 남긴다
-            problems.append(f"{label}: {type(e).__name__}: {e}")
-            log.warning("KOSIS %s 호출 실패 — 기본값을 씁니다: %s", label, e)
+            problems.append(f"{label}: {type(e).__name__}: {str(e).replace(key, '***')}")      # 키가 주소에 있어 오류 글에서 지운다
+            log.warning("KOSIS %s 호출 실패 — 기본값을 씁니다: %s", label, type(e).__name__)
     return live, problems
 
 

@@ -73,10 +73,10 @@ class ShipmentsTest(unittest.TestCase):
         self.assertEqual(len(d["records"]), 5)       # 개체별 성적표는 여전히 전체 누적(2024·2025, 암소 포함)
         c = {r["item"]: r for r in d["comparison"]}
         # 2025 거세 s3(500,BMS7,110,12,1+,B,31)·s4(480,BMS3,96,16,2,C,33)의 손계산 평균
-        self.assertEqual(c["도체중 (kg)"], {"item": "도체중 (kg)", "farm": "490.0", "national": "478.1", "diff": "11.9", "diagnosis": "우수 (▲)"})
+        self.assertEqual(c["도체중 (kg)"], {"item": "도체중 (kg)", "farm": "490.0", "national": "478.1", "diff": "11.9", "diagnosis": "우수 (▲)"})       # 전국 2025 거세 도체중 = 통계연보
         self.assertEqual((c["근내지방도 (BMS)"]["farm"], c["근내지방도 (BMS)"]["national"], c["근내지방도 (BMS)"]["diff"]), ("5.0", "6.3", "-1.3"))
-        self.assertEqual((c["등심단면적 (㎠)"]["farm"], c["등심단면적 (㎠)"]["diagnosis"]), ("103.0", "우수 (▲)"))
-        self.assertEqual((c["등지방두께 (mm)"]["diff"], c["등지방두께 (mm)"]["diagnosis"]), ("1.6", "과비주의 (과다)"))   # +1.0 초과
+        self.assertEqual((c["등심단면적 (㎠)"]["farm"], c["등심단면적 (㎠)"]["national"], c["등심단면적 (㎠)"]["diagnosis"]), ("103.0", "100.3", "우수 (▲)"))   # 농가가 더 큼(연보 100.3)
+        self.assertEqual((c["등지방두께 (mm)"]["diff"], c["등지방두께 (mm)"]["diagnosis"]), ("1.6", "과비주의 (과다)"))   # 14.0 − 12.4, +1.0 초과
         self.assertEqual((c["1+이상 출현율 (%)"]["farm"], c["1+이상 출현율 (%)"]["diagnosis"]), ("50.0", "개선필요"))
         self.assertEqual((c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("33.3", "개선필요 (▲)"))
         self.assertEqual((c["출하월령 (개월)"]["diff"], c["출하월령 (개월)"]["diagnosis"]), ("0.3", "지연출하"))
@@ -100,7 +100,7 @@ class ShipmentsTest(unittest.TestCase):
 
     def test_profit_uses_weight_gap_times_21000_truncated(self):
         d = self.build(1)
-        per_head = int((490.0 - 478.1) * 21000)      # 가장 최근 연도(2025) 거세우 2두 기준
+        per_head = int((490.0 - 478.1) * 21000)      # 가장 최근 연도(2025) 거세우 2두 기준 (전국 478.1, 연보)
         self.assertEqual(d["profit"], {"available": True, "per_head": per_head, "total": per_head * 2})
 
     def test_records_include_every_gender_newest_first(self):
@@ -136,7 +136,7 @@ class ShipmentsTest(unittest.TestCase):
         self.assertEqual(d["comparison"][0]["farm"], "390.0")
         self.assertEqual(len(d["records"]), 3)                               # 개체 표에는 수소도 나온다
         c = {r["item"]: r for r in d["comparison"]}
-        self.assertEqual((c["C등급 출현율 (%)"]["national"], c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("-", "-", "-"))  # 암소 2026 육량 전국 통계 없음
+        self.assertEqual((c["C등급 출현율 (%)"]["national"], c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("18.6", "-18.6", "우수 (▼)"))  # 암소 2026 육량 전국 C 18.6% (KOSIS 월별, 예전에는 비어 있었다) — 농가는 C 0%
 
     def test_no_data_for_selected_gender(self):
         d = self.build(2, gender="거세")
