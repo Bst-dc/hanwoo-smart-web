@@ -131,14 +131,13 @@ class FetchAndMergeTest(unittest.TestCase):
         self.assertEqual((live, len(problems)), ({}, 2))
 
     def test_live_value_overrides_baseline_without_manual_correction(self):
-        merged = ns.merge(ns.BASELINE, {"거세": {"BMS": {2026: 7.1}}})
-        self.assertEqual(merged["거세"]["BMS"][2026], 7.1)            # 예전에는 수동 보정 6.5 가 KOSIS 값을 눌렀다
+        merged = ns.merge(ns.BASELINE, {"거세": {"BMS": {2025: 6.6, 2026: 7.1}}})
+        self.assertEqual(merged["거세"]["BMS"][2026], 6.8)            # 연보 6.3 + KOSIS 변화 0.5            # 예전에는 수동 보정 6.5 가 KOSIS 값을 눌렀다
 
     def test_baseline_matches_the_verified_kosis_values(self):
         # 2023~2025 도체성적 4개는 통계연보(판정 전체), 2026 은 KOSIS 상세분석 월별 두수 가중 평균
-        self.assertEqual(ns.BASELINE["거세"]["도체중"], {2023: 467.0, 2024: 470.6, 2025: 478.1, 2026: 490.4})
-        self.assertEqual(ns.BASELINE["암"]["단면적"], {2023: 86.3, 2024: 87.2, 2025: 88.8, 2026: 95.9})
-        self.assertEqual(ns.BASELINE["거세"]["BMS"][2026], 6.6)
+        self.assertEqual(ns.BASELINE["거세"]["도체중"], {2023: 467.0, 2024: 470.6, 2025: 478.1, 2026: 486.7})
+        self.assertEqual(ns.BASELINE["암"]["단면적"], {2023: 86.3, 2024: 87.2, 2025: 88.8, 2026: 90.0})
         self.assertEqual(ns.BASELINE["암"]["grade_yield"][2026], {"A": 31.0, "B": 50.2, "C": 18.6})      # 예전에는 비어 있었다
 
     def test_yearbook_wins_over_kosis_for_2023_to_2025_carcass(self):
@@ -152,10 +151,31 @@ class FetchAndMergeTest(unittest.TestCase):
         self.assertEqual(merged["거세"]["BMS"][2023], 6.2)
         self.assertEqual(merged["거세"]["등지방"][2025], 12.4)
         self.assertEqual(merged["암"]["단면적"][2025], 88.8)
-        self.assertEqual(merged["거세"]["도체중"][2026], 491.0)          # 2026 은 KOSIS 그대로
-        self.assertEqual(merged["암"]["단면적"][2026], 96.0)
+        self.assertEqual(merged["거세"]["도체중"][2026], ns.BASELINE["거세"]["도체중"][2026])   # KOSIS 2025 도체중이 없으면 추정 못 함 → 기본값
+        self.assertEqual(merged["암"]["단면적"][2026], 90.1)             # 88.8 + (96.0 − 94.7)
         self.assertEqual(merged["거세"]["grade_quality"][2025], {"1+이상": 71.3})   # 등급은 KOSIS 그대로
         self.assertEqual(ns.YEARBOOK["암"]["도체중"], {2023: 366.1, 2024: 371.0, 2025: 377.3})
+
+    def test_year_after_yearbook_is_estimated_from_kosis_change(self):
+        # 연보가 없는 해 = 마지막 연보 값 + KOSIS 상세분석의 (그 해 − 마지막 연보 해) 변화분
+        live = {"암": {"단면적": {2025: 94.7, 2026: 95.9}, "도체중": {2025: 385.4, 2026: 391.8}},
+                "거세": {"단면적": {2025: 105.2, 2026: 107.1}, "grade_quality": {2026: {"1+이상": 74.7}}}}
+        merged = ns.merge(ns.BASELINE, live)
+        self.assertEqual(merged["암"]["단면적"][2026], 90.0)           # 88.8 + 1.2
+        self.assertEqual(merged["암"]["도체중"][2026], 383.7)          # 377.3 + 6.4
+        self.assertEqual(merged["거세"]["단면적"][2026], 102.2)        # 100.3 + 1.9
+        self.assertEqual(merged["거세"]["grade_quality"][2026], {"1+이상": 74.7})   # 등급은 손대지 않는다
+
+    def test_estimate_needs_kosis_value_for_the_yearbook_year(self):
+        # KOSIS 에 2025 값이 없으면 변화분을 못 내므로 기본값(추정치)을 그대로 쓴다
+        merged = ns.merge(ns.BASELINE, {"암": {"단면적": {2026: 99.0}}})
+        self.assertEqual(merged["암"]["단면적"][2026], ns.BASELINE["암"]["단면적"][2026])
+
+    def test_baseline_2026_carcass_is_the_estimate(self):
+        self.assertEqual({k: ns.BASELINE["암"][k][2026] for k in ("도체중", "BMS", "등지방", "단면적")},
+                         {"도체중": 383.7, "BMS": 4.7, "등지방": 13.1, "단면적": 90.0})
+        self.assertEqual({k: ns.BASELINE["거세"][k][2026] for k in ("도체중", "BMS", "등지방", "단면적")},
+                         {"도체중": 486.7, "BMS": 6.3, "등지방": 12.7, "단면적": 102.2})
 
 if __name__ == "__main__":
     unittest.main()

@@ -46,12 +46,12 @@ class NationalStatsTest(unittest.TestCase):
 
     def test_merge_overrides_and_adds(self):
         before = national_stats.BASELINE["거세"]["도체중"][2026]
-        live = {"거세": {"도체중": {2026: 495.5, 2027: 500.0}, "BMS": {2026: 7.1}, "새지표": {2026: 1.0}}, "수": {"도체중": {2026: 1.0}}}
+        live = {"거세": {"출하월령": {2026: 32.0, 2027: 33.0}, "BMS": {2025: 6.6, 2026: 7.1}, "새지표": {2026: 1.0}}, "수": {"도체중": {2026: 1.0}}}
         merged = national_stats.merge(national_stats.BASELINE, live)
-        self.assertEqual(merged["거세"]["도체중"][2026], 495.5)       # 같은 연도는 덮어씀
-        self.assertEqual(merged["거세"]["도체중"][2027], 500.0)       # 새 연도는 추가
+        self.assertEqual(merged["거세"]["출하월령"][2026], 32.0)     # 같은 연도는 덮어씀
+        self.assertEqual(merged["거세"]["출하월령"][2027], 33.0)     # 새 연도는 추가
         self.assertEqual(merged["거세"]["새지표"], {2026: 1.0})       # 없던 지표는 추가
-        self.assertEqual(merged["거세"]["BMS"][2026], 7.1)            # KOSIS 값이 그대로 쓰인다 (예전에는 수동 보정 6.5 가 눌렀다)
+        self.assertEqual(merged["거세"]["BMS"][2026], 6.8)            # 연보 2025 6.3 + KOSIS 변화 0.5 (예전에는 수동 보정 6.5 가 눌렀다)
         self.assertNotIn("수", merged)                                # 기본값에 없는 성별은 무시
         self.assertEqual(national_stats.BASELINE["거세"]["도체중"][2026], before)   # 기본값 원본은 그대로
 
@@ -59,7 +59,7 @@ class NationalStatsTest(unittest.TestCase):
         national_stats._cache.update(at=0.0, stats=None, source=None)
         stats, source = national_stats.get()
         self.assertEqual(source["kosis"], "baseline")
-        self.assertEqual(stats["거세"]["BMS"][2026], 6.6)
+        self.assertEqual(stats["거세"]["BMS"][2026], 6.3)          # 2026 추정치(2025 연보 6.3 + 상세분석 변화 0)
         self.assertEqual(stats["암"]["도체중"][2025], 377.3)
 
 
@@ -119,8 +119,8 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(t["years"], [2023, 2024, 2025, 2026])
         s = t["genders"]["거세"]["series"]["carcass_weight"]
         self.assertEqual(s["farm"], [None, None, 475.0, None])
-        self.assertEqual(s["national"], [467.0, 470.6, 478.1, 490.4])
-        self.assertEqual(t["genders"]["거세"]["series"]["bms"]["national"][3], 6.6)        # KOSIS 월별 실제값(예전 수동 보정 6.5)
+        self.assertEqual(s["national"], [467.0, 470.6, 478.1, 486.7])
+        self.assertEqual(t["genders"]["거세"]["series"]["bms"]["national"][3], 6.3)        # 2026 추정치
         cow = t["genders"]["암"]
         self.assertEqual(cow["series"]["c_grade"]["farm"], [None, None, None, 0.0])
         self.assertEqual(cow["series"]["c_grade"]["national"], [20.4, 19.6, 19.2, 18.6])    # 암소 2026 육량등급 — KOSIS 월별 누계(1~10월)로 채움 (예전에는 비어 있었다)
@@ -137,7 +137,7 @@ class DashboardTest(unittest.TestCase):
         c = {r["gender"]: r for r in self.d["compare"]}
         self.assertEqual(c["거세"]["national"]["carcass_weight"], 478.1)      # 거세 4두 모두 2025년 출하
         self.assertEqual(c["거세"]["national"]["q1plus"], 71.3)
-        self.assertEqual(c["암"]["national"]["carcass_weight"], 391.8)         # 암 2두 모두 2026년 출하
+        self.assertEqual(c["암"]["national"]["carcass_weight"], 383.7)         # 암 2두 모두 2026년 출하
         self.assertEqual(set(c["수"]["national"].values()), {None})            # 수소는 전국 통계 없음
 
     def test_source_is_reported(self):
