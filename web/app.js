@@ -1,21 +1,21 @@
 // 한우 스마트 컨설팅 화면 — 로그인, 농가 선택(왼쪽 사이드바, 좁은 화면은 위쪽 단추), 메뉴 전환(본문 위 탭)을 맡고 각 화면은 pages/*.js 가 그린다.
 //   #/dashboard  #/shipment  #/survey  #/report  #/data
-import { api, card, esc, state, store, toast } from "./api.js?v=32d2498e04";
-import { destroyCharts } from "./charts.js?v=32d2498e04";
-import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=32d2498e04";
-import { renderDashboard } from "./pages/dashboard.js?v=32d2498e04";
-import { renderData } from "./pages/data.js?v=32d2498e04";
-import { renderShipment } from "./pages/shipment.js?v=32d2498e04";
-import { renderReport } from "./pages/report.js?v=32d2498e04";
-import { renderSurvey } from "./pages/survey.js?v=32d2498e04";
+import { api, card, esc, state, store, toast } from "./api.js?v=abd4f9f0f5";
+import { destroyCharts } from "./charts.js?v=abd4f9f0f5";
+import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=abd4f9f0f5";
+import { renderDashboard } from "./pages/dashboard.js?v=abd4f9f0f5";
+import { renderData } from "./pages/data.js?v=abd4f9f0f5";
+import { renderShipment } from "./pages/shipment.js?v=abd4f9f0f5";
+import { renderReport } from "./pages/report.js?v=abd4f9f0f5";
+import { renderSurvey } from "./pages/survey.js?v=abd4f9f0f5";
 
 // ---------- 메뉴 ----------
 // render 가 없는 메뉴는 아직 옮기는 중이다 (기존 Streamlit 앱에서 쓴다).
 const TABS = [
   { id: "dashboard", label: "종합 현황", title: "종합 현황 대시보드" },
-  { id: "shipment", label: "1단계 · 출하성적 비교", title: "1단계 · 출하성적 비교분석" },
-  { id: "survey", label: "2단계 · 현장조사", title: "2단계 · 현장방문조사" },
-  { id: "report", label: "3단계 · AI 리포트", title: "3단계 · AI 리포트" },
+  { id: "shipment", label: "출하성적 비교", title: "1단계 · 출하성적 비교분석" },
+  { id: "survey", label: "현장조사", title: "2단계 · 현장방문조사" },
+  { id: "report", label: "AI 리포트", title: "3단계 · AI 리포트" },
   { id: "data", label: "데이터 관리", title: "데이터 관리 · 백업" },
 ];
 
@@ -23,8 +23,9 @@ const currentTab = () => TABS.find((t) => `#/${t.id}` === location.hash) || TABS
 
 function renderTabs() {
   const cur = currentTab();
-  document.getElementById("tabs").innerHTML = TABS.map((t) =>
-    `<a role="tab" class="tab shrink-0 whitespace-nowrap px-4 py-2.5 text-sm border-b-2 border-transparent text-muted hover:text-ink" href="#/${t.id}" aria-selected="${t.id === cur.id}">${esc(t.label)}</a>`).join("");
+  document.getElementById("tabs").innerHTML = TABS.map((t, i) =>
+    // 12-15 s1: 개량KPN 메뉴처럼 항목 앞에 번호 동그라미(순서 1~5). 메뉴 글자는 짧게(단계 이름은 화면 제목 title 에 그대로)
+    `<a role="tab" class="tab shrink-0 whitespace-nowrap px-4 py-2.5 text-sm border-b-2 border-transparent text-muted hover:text-ink" href="#/${t.id}" aria-selected="${t.id === cur.id}"><span class="tab-num" aria-hidden="true">${i + 1}</span><span class="tab-title">${esc(t.label)}</span></a>`).join("");
 }
 
 // ---------- 농가 선택 ----------
