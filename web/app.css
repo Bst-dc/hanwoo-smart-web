@@ -180,8 +180,11 @@ input, select, textarea { font-size: 16px; }
   html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=file])) { background: #fff; border: 1px solid #C9D0DC; border-radius: 8px; }
   html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio])):focus { border-color: #256FCC; box-shadow: 0 0 0 3px rgba(37,111,204,.14); }
   html #page :is(button, a).bg-brand { border-radius: 8px; }
-  html #page button.border { background: #EEF2F7; border-color: #EEF2F7; border-radius: 8px; color: #1d2433; }
-  html #page button.border:hover:not(:disabled) { background: #E2E8F1; }
+  /* 12-15 s1 끝 점검: 평범한 보조 단추(border-line + bg-white)만 회청 면으로. 선택된 단추(bg-brand)·강조색 단추(border-brand/neg)·카드형 단추(text-left)는 건드리지 않고 글자색도 지정하지 않는다 */
+  html #page button.border.border-line.bg-white:not(.text-left) { background: #EEF2F7; border-color: #EEF2F7; border-radius: 8px; }
+  html #page button.border.border-line.bg-white:not(.text-left):hover:not(:disabled) { background: #E2E8F1; }
+  /* 카드형 단추(목록 한 줄이 단추인 것)는 흰 카드 그대로: s1 카드 테두리 */
+  html #page button.border.text-left.bg-white { border-color: #E1E6EE; }
   /* 구분 선택(농가 구분·성별) = 알약, 바탕 옅은 회청 */
   html #page :is(#member-seg, #gender-seg), html #farm-scope { background: #EEF2F7; border: 0 !important; border-radius: 999px; }
   /* KPI 타일: 14px 옅은 면 (파랑·초록·노랑·회색) */
