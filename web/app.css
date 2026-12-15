@@ -151,3 +151,51 @@ input, select, textarea { font-size: 16px; }
   html .kpi-tiles > div:nth-child(4n+3) { background: #FEF6DA; }
   html .kpi-tiles > div:nth-child(4n+4) { background: #F1ECFA; }
 }
+
+@media screen {
+  /* ── 12-15 s1: 개량KPN 화면과 같은 모양으로 덮어쓴다 (위 'D 안'·'B 안' 위에 얹음, 화면 전용) ──
+     회청 바탕 #F6F8FB 위 흰 카드(1px 테두리·14px·그림자 없음), 맨 위 카드 제목 앞 파란 번호 동그라미, 강조는 파랑 #256FCC 하나.
+     판정 색·차트 색·제목 글꼴(오빗 400)은 그대로, 고정폭 글꼴 쓰지 않음. 인쇄 규칙은 건드리지 않는다. */
+  html body { background: #F6F8FB; font-variant-numeric: tabular-nums; }
+  html #page { counter-reset: sec; }
+  /* 카드 */
+  html #page section.rounded-2xl.bg-white, html #page section.rounded-xl.bg-white { background: #fff; border: 1px solid #E1E6EE; border-radius: 14px; box-shadow: none; padding: 16px; }
+  /* 번호 동그라미: 맨 위 카드의 첫 h2 에만 (안쪽 카드·작은 제목은 번호 없음) */
+  html #page section.rounded-2xl > h2:first-child { counter-increment: sec; display: flex; align-items: center; gap: 8px; }
+  html #page section.rounded-2xl > h2:first-child::before { content: counter(sec); flex: none; width: 22px; height: 22px; border-radius: 50%; background: #256FCC; color: #fff; font-family: var(--font-sans, inherit); font-size: 12.5px; font-weight: 600; line-height: 22px; text-align: center; }
+  /* 왼쪽 메뉴 카드(PC 폭) · 고른 항목은 앱 색(노랑 옅은 면) 그대로 */
+  @media (min-width: 1280px) {
+    html .shell-tabs { background: #fff; border: 1px solid #E1E6EE; border-radius: 14px; box-shadow: none; padding: .75rem; }
+    html #tabs .tab[aria-selected="true"] { background: var(--app-tint); color: var(--app-text); }
+  }
+  /* 농가 선택: 테두리형 */
+  html #farm-btn { background: #fff; border: 1px solid #E1E6EE; border-radius: 14px; box-shadow: none; }
+  html #farm-panel { background: #fff; border: 1px solid #E1E6EE; border-radius: 14px; box-shadow: 0 8px 24px rgba(16,24,40,.08); }
+  /* 표 */
+  html #page .table-wrap { border: 1px solid #E1E6EE; border-radius: 12px; }
+  html #page .table-wrap table thead th { background: #EEF2F7; color: #4B5563; font-size: 13px; font-weight: 600; border-bottom: 1px solid #E1E6EE; }
+  html #page .table-wrap table tbody td { border-color: #E1E6EE; }
+  html #page .table-wrap table tbody tr:hover > td { background: #F3F6FA; border-radius: 0; }
+  /* 입력·단추 */
+  html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=file])) { background: #fff; border: 1px solid #C9D0DC; border-radius: 8px; }
+  html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio])):focus { border-color: #256FCC; box-shadow: 0 0 0 3px rgba(37,111,204,.14); }
+  html #page :is(button, a).bg-brand { border-radius: 8px; background-color: #256FCC; }
+  html #page button.border { background: #EEF2F7; border-color: #EEF2F7; border-radius: 8px; color: #1d2433; }
+  html #page button.border:hover:not(:disabled) { background: #E2E8F1; }
+  /* 구분 선택(농가 구분·성별) = 알약, 바탕 옅은 회청 */
+  html #page :is(#member-seg, #gender-seg), html #farm-scope { background: #EEF2F7; border: 0 !important; border-radius: 999px; }
+  /* KPI 타일: 14px 옅은 면 (파랑·초록·노랑·회색) */
+  html .kpi-tiles > div { border-radius: 14px; }
+  html .kpi-tiles > div:nth-child(4n+1) { background: #E8F0FB; }
+  html .kpi-tiles > div:nth-child(4n+2) { background: #E6F4EC; }
+  html .kpi-tiles > div:nth-child(4n+3) { background: #FEF6DA; }
+  html .kpi-tiles > div:nth-child(4n+4) { background: #EEF0F3; }
+  /* 앱 이동 줄: 34px 알약, 넘치면 가로 밀기, 로그아웃은 밀리지 않게 */
+  html .app-bar { background: #fff; border-bottom: 1px solid #E1E6EE; }
+  html .sys-nav { gap: 4px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  html .sys-nav a { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 999px; color: #4B5563; flex: none; }
+  html .sys-nav a:hover { background: #EEF2F7; color: #1d2433; }
+  html .sys-nav a[aria-current="page"] { background: var(--app-tint); color: var(--app-text); font-weight: 600; }
+  html #logout { flex: none; }
+  @media (max-width: 480px) { html .sys-nav { font-size: 13px; } html .sys-nav a { padding: 0 8px; } }
+}
