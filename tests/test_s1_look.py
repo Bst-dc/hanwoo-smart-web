@@ -40,6 +40,12 @@ class S1LookTest(unittest.TestCase):
             self.assertIn(v, b, v)
         self.assertNotIn("monospace", b)
 
+    def test_s1_primary_button_keeps_hover(self):
+        # 주 단추 올림색(#1F5FAE)을 s1 블록의 배경색 지정이 덮지 않아야 한다
+        for line in s1_block().splitlines():
+            if ".bg-brand" in line and ":hover" not in line:
+                self.assertNotIn("background-color", line, line)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -179,7 +179,7 @@ input, select, textarea { font-size: 16px; }
   /* 입력·단추 */
   html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=file])) { background: #fff; border: 1px solid #C9D0DC; border-radius: 8px; }
   html #page :is(select, textarea, input:not([type=checkbox]):not([type=radio])):focus { border-color: #256FCC; box-shadow: 0 0 0 3px rgba(37,111,204,.14); }
-  html #page :is(button, a).bg-brand { border-radius: 8px; background-color: #256FCC; }
+  html #page :is(button, a).bg-brand { border-radius: 8px; }
   html #page button.border { background: #EEF2F7; border-color: #EEF2F7; border-radius: 8px; color: #1d2433; }
   html #page button.border:hover:not(:disabled) { background: #E2E8F1; }
   /* 구분 선택(농가 구분·성별) = 알약, 바탕 옅은 회청 */
