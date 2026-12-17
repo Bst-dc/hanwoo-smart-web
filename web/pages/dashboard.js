@@ -1,7 +1,7 @@
 // 종합 현황 대시보드 — KPI 카드, 누락 농가 명단, 연도별 추이 차트·집계표, 거세우 vs 암소 비교.
 // 값은 서버(/api/dashboard)가 기존 앱과 같은 공식으로 계산해 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=da9577dd0a";
-import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=da9577dd0a";
+import { api, card, esc, num, table } from "../api.js?v=b66df6fb4c";
+import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=b66df6fb4c";
 
 
 // 요약 숫자: 칸마다 카드를 따로 두지 않고, 한 상자를 선으로 나눈 한 줄로 (시험농장 DESIGN.md 2절)
@@ -21,12 +21,12 @@ function onePlusCard(label, o) {
   return kpi(label, `${fmt1(o.value)}%`, `전국 ${o.base_year}년 ${fmt1(o.national)}% 대비 ${sign}${fmt1(o.delta)}%p`, `${tone} font-semibold`);
 }
 
-// 연도별 집계표: 가로가 연도(최신이 왼쪽), 세로가 지표. 값 옆 괄호는 그 해 전국 평균.
+// 연도별 집계표: 가로가 연도(옛 해가 왼쪽 — 위 추이 차트와 같은 순서, 12-17), 세로가 지표. 값 옆 괄호는 그 해 전국 평균.
 function yearlyTable(d, gender) {
   const g = d.trend.genders[gender];
   if (!g.rows.length) return '<p class="text-sm text-muted">등록된 출하 성적이 없습니다. 농가 성적을 먼저 입력해주세요.</p>';
   const yearIdx = Object.fromEntries(d.trend.years.map((y, i) => [y, i]));
-  const rows = [...g.rows].sort((a, b) => b.year - a.year);
+  const rows = [...g.rows].sort((a, b) => a.year - b.year);
   const columns = ["지표", ...rows.map((r) => `${String(r.year).slice(2)}년`)];
   const cell = (r, key) => {
     const v = r[key];
@@ -39,7 +39,9 @@ function yearlyTable(d, gender) {
     ["출하두수", ...rows.map((r) => num(r.heads))],
     ...d.trend.metrics.map((m) => [m.label, ...rows.map((r) => cell(r, m.key))]),
   ];
-  return `<p class="text-xs text-muted mb-2">※ 괄호 ( ) 안의 수치는 해당 연도 전국 평균입니다.</p>` +
+  const est = (d.national_source?.estimated_years || []).filter((y) => rows.some((r) => r.year === y));
+  const estNote = est.length ? ` ${est.join("·")}년 전국 도체중·BMS·단면적·등지방은 추정치입니다(직전 연보 + 통계청 변화분).` : "";
+  return `<p class="text-xs text-muted mb-2">※ 괄호 ( ) 안의 수치는 해당 연도 전국 평균입니다.${estNote}</p>` +
     table({ columns, rows: body }, { align: Object.fromEntries(columns.map((c, i) => [c, i === 0 ? "left" : "center"])) });
 }
 

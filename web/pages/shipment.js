@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=da9577dd0a";
-import { keep, lineChart } from "../charts.js?v=da9577dd0a";
-import { renderInput } from "./shipment_input.js?v=da9577dd0a";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=da9577dd0a";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=da9577dd0a";
+import { api, card, esc, num, table } from "../api.js?v=b66df6fb4c";
+import { keep, lineChart } from "../charts.js?v=b66df6fb4c";
+import { renderInput } from "./shipment_input.js?v=b66df6fb4c";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=b66df6fb4c";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=b66df6fb4c";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
@@ -146,10 +146,20 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
     const grades = gradesHtml(ins?.grades, GENDER_NAME[ins?.gender] || "", `전국 ${natLabel}`);
     const spread = spreadHtml(ins?.spread);
     const yieldCause = yieldCauseHtml(ins?.yield_cause);
+    // 화면이 길어(PC 7천 px) 위에 구역 바로가기를 둔다(12-17). 깊은 분석(육량 원인·개체별 편차)은 처음에 접어 둔다.
+    const est = (d.national_source?.estimated_years || []).includes(d.national_year) ? " · 도체성적은 추정치" : "";
+    const jumps = [["sh-sec-summary", "요약", ins?.summary], ["sh-sec-compare", "전국 비교", 1], ["sh-sec-trend", "추이", 1],
+      ["sh-sec-grades", "등급 분포", grades], ["sh-sec-yield", "육량 원인", yieldCause], ["sh-sec-spread", "개체별 편차", spread],
+      ["sh-sec-loss", "놓친 돈", d.loss?.has_data], ["sh-records-title", "개체별 성적표", 1]].filter((j) => j[2]);
+    const fold = (id, title, inner) => `<details id="${id}" class="mt-6 rounded-2xl bg-white border border-line p-4 scroll-mt-4">
+        <summary class="cursor-pointer"><h3 class="inline text-base font-bold">${title}</h3> <span class="text-sm font-normal text-muted">(${scope})<span class="fold-hint"> · 눌러서 펼치기</span></span></summary>
+        <div class="mt-3">${inner}</div></details>`;
     body = `
-      ${ins?.summary ? `<h3 class="text-base font-bold mt-5 mb-1">요약 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균)</span></h3>
+      <nav class="flex gap-2 mt-4 text-sm overflow-x-auto sm:flex-wrap sm:overflow-visible" style="scrollbar-width:none" aria-label="구역 바로가기">${jumps.map(([id, label]) =>
+        `<a href="#${id}" data-jump="${id}" class="flex-none whitespace-nowrap rounded-full border border-line bg-white px-3 py-1.5 text-muted hover:text-ink">${label}</a>`).join("")}</nav>
+      ${ins?.summary ? `<h3 id="sh-sec-summary" class="text-base font-bold mt-5 mb-1 scroll-mt-4">요약 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균${est})</span></h3>
       ${card(summaryHtml(ins.summary))}` : ""}
-      <h3 class="text-base font-bold mt-5 mb-1">전국 1:1 비교 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균)</span></h3>
+      <h3 id="sh-sec-compare" class="text-base font-bold mt-5 mb-1 scroll-mt-4">전국 1:1 비교 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균${est})</span></h3>
       ${d.gender_forced ? `<p class="text-xs text-muted mb-2">※ 성별 '전체'여도 전국 비교는 성별이 섞이지 않게 ${esc(gName)} 출하분만으로 계산합니다. 아래 개체별 성적표에는 전체 개체가 나옵니다.</p>` : ""}
       <div class="grid gap-3 xl:grid-cols-[3fr_2fr] items-start">
         ${card(comparisonTable(d.comparison))}
@@ -162,7 +172,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
         </div>
       </div>
 
-      <h3 class="text-base font-bold mt-6 mb-2">최근 ${d.trend.years.length}년 추이 <span class="text-sm font-normal text-muted">(${d.trend.years[0]}~${d.trend.years.at(-1)}년)</span></h3>
+      <h3 id="sh-sec-trend" class="text-base font-bold mt-6 mb-2 scroll-mt-4">최근 ${d.trend.years.length}년 추이 <span class="text-sm font-normal text-muted">(${d.trend.years[0]}~${d.trend.years.at(-1)}년)</span></h3>
       ${card(`
         <div class="flex flex-wrap items-center gap-3 mb-3">
           <div id="sh-view" class="inline-flex rounded-xl border border-line overflow-hidden text-sm" role="group" aria-label="추이 보기 방식">
@@ -185,18 +195,15 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
         <summary class="cursor-pointer font-semibold text-sm">최근 ${d.trend.years.length}년 전국 1:1 종합 비교표</summary>
         <div class="mt-3">${trendTable(d.trend)}</div>
       </details>
-      ${grades ? `<h3 class="text-base font-bold mt-6 mb-1">등급 분포 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(grades)}` : ""}
-      ${yieldCause ? `<h3 class="text-base font-bold mt-6 mb-1">육량등급 원인 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(yieldCause)}` : ""}
-      ${spread ? `<h3 class="text-base font-bold mt-6 mb-1">개체별 편차 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(spread)}` : ""}
-      ${lossSection(d.loss)}`;
+      ${grades ? `<h3 id="sh-sec-grades" class="text-base font-bold mt-6 mb-1 scroll-mt-4">등급 분포 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(grades)}` : ""}
+      ${yieldCause ? fold("sh-sec-yield", "육량등급 원인", yieldCause) : ""}
+      ${spread ? fold("sh-sec-spread", "개체별 편차", spread) : ""}
+      <div id="sh-sec-loss" class="scroll-mt-4">${lossSection(d.loss)}</div>`;
   }
 
   el.innerHTML = `
-    <div class="rounded-2xl bg-brand-tint border border-brand-line p-3 text-sm">
-      <b>${esc(d.farm.name)}</b> <span class="text-muted">(조합원번호 ${esc(d.farm.code || "미등록")}, ${esc(d.farm.region || "지역 미입력")})</span>
-    </div>
-    ${d.alert ? `<div class="mt-3">${alertCard(d.alert)}</div>` : ""}
-    <details id="sh-input" class="mt-3 rounded-2xl bg-white border border-line p-4" ${(filters.inputOpen ?? farm.shipments === 0) ? "open" : ""}>
+    ${d.alert ? `<div class="mb-3">${alertCard(d.alert)}</div>` : ""}
+    <details id="sh-input" class="rounded-2xl bg-white border border-line p-4" ${(filters.inputOpen ?? farm.shipments === 0) ? "open" : ""}>
       <summary class="cursor-pointer font-semibold">출하성적 입력 <span class="text-sm font-normal text-muted">(축평원 이력번호 조회 · 엑셀 업로드)</span></summary>
       <div id="sh-input-box" class="mt-3"></div>
     </details>
@@ -210,7 +217,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
       <div class="inline-flex rounded-xl border border-line overflow-hidden text-sm" role="group" aria-label="성별">${seg("", "전체")}${seg("거세", "거세")}${seg("암", "암")}</div>
     </div>
     ${body}
-    <h3 class="text-base font-bold mt-6 mb-2">개체별 출하 성적표 <span class="text-sm font-normal text-muted">(${esc(yearCaption)}, 총 ${num(d.records.length)}두)</span></h3>
+    <h3 id="sh-records-title" class="text-base font-bold mt-6 mb-2 scroll-mt-4">개체별 출하 성적표 <span class="text-sm font-normal text-muted">(${esc(yearCaption)}, 총 ${num(d.records.length)}두)</span></h3>
     <div id="sh-records"></div>`;
 
   // ---- 동작 연결 ----
@@ -220,6 +227,14 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
   renderInput(el.querySelector("#sh-input-box"), { farm, onSaved });
   el.querySelector("#sh-year").addEventListener("change", (e) => { filters.year = e.target.value; reload(); });
   el.querySelectorAll(".gseg").forEach((b) => b.addEventListener("click", () => { filters.gender = b.dataset.g; reload(); }));
+  // 구역 바로가기: 주소의 # 은 화면 탭을 바꾸므로 쓰지 않고 그 구역으로 굴린다. 접힌 구역이면 펼친다.
+  el.querySelectorAll("[data-jump]").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    const t = el.querySelector(`#${a.dataset.jump}`);
+    if (!t) return;
+    if (t.tagName === "DETAILS") t.open = true;
+    t.scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
 
   let shown = RECORD_PAGE;
   const drawRecords = () => {

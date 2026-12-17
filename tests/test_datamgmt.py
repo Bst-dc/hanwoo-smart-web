@@ -110,6 +110,11 @@ class DataApiTest(unittest.TestCase):
         farms = {f["id"]: f for f in self.client.get("/api/farms").json()["farms"]}
         self.assertEqual((farms[1]["region"], farms[2]["region"]), ("구미", "경산"))
 
+    def test_farm_list_has_member_code(self):
+        # 농가 요약 띠에 조합원번호를 보이려고 목록에 번호를 같이 준다 (12-17)
+        farms = {f["id"]: f for f in self.client.get("/api/farms").json()["farms"]}
+        self.assertEqual((farms[1]["code"], farms[2]["code"]), ("M0000001", "F_12"))
+
     def test_create_needs_confirm_for_duplicate(self):
         body = {"name": "가농가", "region": "구미"}
         self.assertEqual(self.client.get("/api/farms/duplicate", params={"name": "가농가"}).json()["match"]["id"], 1)
