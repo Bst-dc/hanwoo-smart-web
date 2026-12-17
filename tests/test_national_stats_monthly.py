@@ -171,6 +171,10 @@ class FetchAndMergeTest(unittest.TestCase):
         merged = ns.merge(ns.BASELINE, {"암": {"단면적": {2026: 99.0}}})
         self.assertEqual(merged["암"]["단면적"][2026], ns.BASELINE["암"]["단면적"][2026])
 
+    def test_estimated_years_are_after_the_last_yearbook(self):
+        stats = ns.merge(ns.BASELINE, None)
+        self.assertEqual(ns.estimated_years(stats), [2026])
+
     def test_baseline_2026_carcass_is_the_estimate(self):
         self.assertEqual({k: ns.BASELINE["암"][k][2026] for k in ("도체중", "BMS", "등지방", "단면적")},
                          {"도체중": 383.7, "BMS": 4.7, "등지방": 13.1, "단면적": 90.0})

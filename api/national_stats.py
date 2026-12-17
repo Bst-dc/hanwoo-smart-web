@@ -282,8 +282,16 @@ def get() -> tuple[dict, dict]:
             state = "baseline" if not live else ("partial" if problems else "live")
             stats, source = merge(BASELINE, live), {"kosis": state, "problems": problems}
         # 실패(baseline)는 오래 붙잡지 않고 10분 뒤 다시 시도한다
+        source["estimated_years"] = estimated_years(stats)
         _cache.update(at=now - (CACHE_SECONDS - 600 if source["kosis"] == "baseline" else 0), stats=stats, source=source)
         return stats, source
+
+
+def estimated_years(stats: dict) -> list[int]:
+    """도체성적이 추정치인 해(마지막 연보 해보다 뒤). 화면이 '추정'이라고 표시하는 데 쓴다."""
+    last = max(y for metrics in YEARBOOK.values() for book in metrics.values() for y in book)
+    years = {y for g in YEARBOOK for m in YEARBOOK[g] for y in stats.get(g, {}).get(m, {}) if isinstance(y, int) and y > last}
+    return sorted(years)
 
 
 def latest_year(stats: dict, gender: str, metric: str = "도체중"):

@@ -1,10 +1,11 @@
 /* 글꼴 (11-12, 다른 한우 앱과 같게): 본문 = Pretendard(index.html --font-sans), 제목(h1~h3) = 오빗 400 — 오빗은 굵기 하나뿐이라 굵게 쓰지 않는다.
    Tailwind(브라우저판)의 font-bold 등은 @layer utilities 라 층 없는 이 규칙이 이긴다. */
-h1, h2, h3 { font-family: var(--font-serif); font-weight: 400; letter-spacing: 0; }
+h1, h2, h3 { font-family: var(--font-serif); font-weight: 400; letter-spacing: 0; word-spacing: -.18em; }   /* 오빗은 빈칸 글자가 넓어 낱말 사이가 벌어져 보인다(12-17) */
 /* 공통 머리글의 앱 이름 — 포털·시세전망·출하분석과 같게 오빗 400, 16px (11-13) */
-.hw-app { font-family: var(--font-serif); font-size: 16px; font-weight: 400; letter-spacing: 0; }
+.hw-app { font-family: var(--font-serif); font-size: 16px; font-weight: 400; letter-spacing: 0; word-spacing: -.18em; }
 
 /* Tailwind 로 표현하기 번거로운 것만 둔다. */
+details[open] > summary .fold-hint { display: none; }   /* 출하성적 접은 구역: 펼치면 안내 문구를 숨긴다 (12-17) */
 
 /* 앱 색 — 스마트컨설팅 노랑 (11-01, 포털 상자 색과 같게: 시험농장 파랑·스마트컨설팅 노랑·출하분석 빨강·시세전망 초록).
    머리글 윗줄·앱 글자 표시·다른 시스템 메뉴의 '지금 여기'·고른 탭 밑줄에만 쓴다. 단추·데이터 색은 그대로. */
@@ -187,12 +188,9 @@ input, select, textarea { font-size: 16px; }
   html #page button.border.border-line.text-left.bg-white { border-color: #E1E6EE; }
   /* 구분 선택(농가 구분·성별) = 알약, 바탕 옅은 회청 */
   html #page :is(#member-seg, #gender-seg), html #farm-scope { background: #EEF2F7; border: 0 !important; border-radius: 999px; }
-  /* KPI 타일: 14px 옅은 면 (파랑·초록·노랑·회색) */
-  html .kpi-tiles > div { border-radius: 14px; }
-  html .kpi-tiles > div:nth-child(4n+1) { background: #E8F0FB; }
-  html .kpi-tiles > div:nth-child(4n+2) { background: #E6F4EC; }
-  html .kpi-tiles > div:nth-child(4n+3) { background: #FEF6DA; }
-  html .kpi-tiles > div:nth-child(4n+4) { background: #EEF0F3; }
+  /* KPI 타일: s1 흰 카드와 같게 (12-17). 전에는 자리 순서로 파랑·초록·노랑·회색을 돌려 칠해 색에 뜻이 없었다.
+     색은 '전국보다 좋다/나쁘다' 글자(text-pos/neg)에만 쓴다 — KPN 의 KPI 도 색을 판정에만 쓴다 */
+  html .kpi-tiles > div, html .kpi-tiles > div:nth-child(n) { background: #fff; border: 1px solid #E1E6EE; border-radius: 14px; }
   /* 앱 이동 줄: 34px 알약, 넘치면 가로 밀기, 로그아웃은 밀리지 않게 */
   html .app-bar { background: #fff; border-bottom: 1px solid #E1E6EE; }
   html .sys-nav { gap: 4px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
