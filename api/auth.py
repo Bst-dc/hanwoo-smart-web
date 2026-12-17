@@ -43,6 +43,13 @@ _fails_lock = threading.Lock()
 
 
 def client_key(request: Request) -> str:
+    """로그인 잠금에 쓰는 실제 접속 주소 (12-17).
+    Cloudflare 터널 뒤라 Cloudflare 가 늘 덮어쓰는 CF-Connecting-IP 를 먼저 본다(접속자가 위조할 수 없음).
+    X-Forwarded-For 는 접속자가 마음대로 넣을 수 있고 uvicorn --forwarded-allow-ips=* 가 맨 왼쪽 값을
+    request.client 로 쓰므로, 그것만 믿으면 헤더를 바꿔 가며 잠금을 피할 수 있다."""
+    cf = (request.headers.get("cf-connecting-ip") or "").strip()
+    if cf:
+        return cf
     return request.client.host if request.client else "unknown"
 
 
