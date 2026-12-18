@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=4233ac947b";
-import { keep, lineChart } from "../charts.js?v=4233ac947b";
-import { renderInput } from "./shipment_input.js?v=4233ac947b";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=4233ac947b";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=4233ac947b";
+import { api, card, esc, num, table } from "../api.js?v=307f5305b4";
+import { keep, lineChart } from "../charts.js?v=307f5305b4";
+import { renderInput } from "./shipment_input.js?v=307f5305b4";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=307f5305b4";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=307f5305b4";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
@@ -214,7 +214,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
         <select id="sh-year" class="w-full rounded-xl border border-line bg-white px-3 py-2">
           <option value="">전체 (누적)</option>${d.years.map((y) => `<option value="${y}" ${String(y) === String(filters.year) ? "selected" : ""}>${y}년</option>`).join("")}</select>
       </div>
-      <div class="inline-flex rounded-xl border border-line overflow-hidden text-sm" role="group" aria-label="성별">${seg("", "전체")}${seg("거세", "거세")}${seg("암", "암")}</div>
+      <div class="seg-pill inline-flex rounded-xl border border-line overflow-hidden text-sm" role="group" aria-label="성별">${seg("", "전체")}${seg("거세", "거세")}${seg("암", "암")}</div>
     </div>
     ${body}
     <h3 id="sh-records-title" class="text-base font-bold mt-6 mb-2 scroll-mt-4">개체별 출하 성적표 <span class="text-sm font-normal text-muted">(${esc(yearCaption)}, 총 ${num(d.records.length)}두)</span></h3>

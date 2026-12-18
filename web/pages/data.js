@@ -1,6 +1,6 @@
 // 데이터 관리 · 백업 — 표 미리보기, CSV·DB 파일 내려받기, 신규 농가 등록.
 // 범위는 농가 선택을 따른다 ('전체 농가'면 전부). 열·파일 이름은 기존 앱과 같다.
-import { api, card, esc, flash, num, table } from "../api.js?v=4233ac947b";
+import { api, card, esc, flash, num, table } from "../api.js?v=307f5305b4";
 
 const btn = "rounded-xl px-4 py-3 min-h-[48px] text-sm font-semibold disabled:opacity-50";
 const inputCls = "w-full rounded-xl border border-line bg-white px-3 py-2";
@@ -174,7 +174,7 @@ export async function renderData(el, ctx) {
     <p class="text-sm text-muted mt-1">범위: ${scope} — 농가 선택에서 '전체 농가'를 고르면 모든 농가를 봅니다.</p>
     <div class="mt-4" id="ef"></div>
     <div class="mt-4">${newFarmForm()}</div>
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-px bg-line rounded-xl border border-line overflow-hidden mt-4">
+    <div class="kpi-tiles grid grid-cols-2 lg:grid-cols-4 gap-px bg-line rounded-xl border border-line overflow-hidden mt-4">
       ${stat("농가", d.farms.count, "곳")}${stat("출하성적", d.shipments.count, "두")}
       ${stat("현장 방문", d.visits.count, "회")}${stat("AI 리포트", d.reports.count, "개")}
     </div>

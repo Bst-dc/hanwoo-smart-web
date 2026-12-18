@@ -1,7 +1,7 @@
 // 종합 현황 대시보드 — KPI 카드, 누락 농가 명단, 연도별 추이 차트·집계표, 거세우 vs 암소 비교.
 // 값은 서버(/api/dashboard)가 기존 앱과 같은 공식으로 계산해 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=4233ac947b";
-import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=4233ac947b";
+import { api, card, esc, num, table } from "../api.js?v=307f5305b4";
+import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=307f5305b4";
 
 
 // 요약 숫자: 칸마다 카드를 따로 두지 않고, 한 상자를 선으로 나눈 한 줄로 (시험농장 DESIGN.md 2절)
@@ -129,10 +129,10 @@ export async function renderDashboard(el, ctx) {
     </div>
 
     <h3 class="text-base font-bold mt-6 mb-2">농가 목록</h3>
-    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">${farms.filter((f) => member === "전체" || f.member_type === member).map((f) => `
+    <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">${farms.filter((f) => member === "전체" || f.member_type === member).map((f) => `
       <button data-farm="${f.id}" class="farm-card w-full text-left rounded-2xl bg-white border ${f.id === farmId ? "border-brand" : "border-line"} p-4 hover:bg-panel active:bg-panel">
-        <div class="flex items-center justify-between gap-2"><span class="font-semibold truncate">${esc(f.name)}${f.member_type === "비조합원" ? ' <span class="text-xs font-normal text-muted border border-line rounded px-1">비조합원</span>' : ""}</span><span class="text-xs text-muted shrink-0">${esc(f.region)}</span></div>
-        <div class="text-sm text-muted mt-1">방문 ${num(f.visits)}회 · 출하성적 ${num(f.shipments)}두</div></button>`).join("")}</div>`;
+        <div class="flex items-center justify-between gap-2"><span class="font-semibold truncate">${esc(f.name)}${f.id === farmId ? ' <span class="rounded-full bg-[#FDF2CE] text-[#855D00] px-2 py-0.5 text-[11px] font-semibold align-middle">선택됨</span>' : ""}${f.member_type === "비조합원" ? ' <span class="text-xs font-normal text-muted border border-line rounded px-1">비조합원</span>' : ""}</span><span class="text-xs text-muted shrink-0">${esc(f.region)}</span></div>
+        <div class="text-sm text-muted mt-1 kpi-value">방문 ${num(f.visits)}회 · 출하성적 ${num(f.shipments)}두</div></button>`).join("")}</div>`;
 
   // ---- 동작 연결 ----
   let gender = "거세";

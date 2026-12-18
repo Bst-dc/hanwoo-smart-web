@@ -1,7 +1,7 @@
 // 출하성적 입력 — 축평원 이력번호 조회 → 검토·선별 → 저장, 엑셀 미리보기 → 저장.
 // 조회·미리보기는 DB 에 쓰지 않는다. '저장' 버튼만 운영 DB 에 쓴다 (저장 규칙은 서버가 기존 앱과 같게 지킨다).
-import { api, esc, flash, num, table } from "../api.js?v=4233ac947b";
-import { LOOKUP_MAX, splitForLookup } from "../lookup_split.js?v=4233ac947b";
+import { api, esc, flash, num, table } from "../api.js?v=307f5305b4";
+import { LOOKUP_MAX, splitForLookup } from "../lookup_split.js?v=307f5305b4";
 
 const STATUS = {
   new: ["신규", "bg-brand-tint text-pos"],
@@ -193,7 +193,7 @@ function excelTab(farm) {
         ${n ? `
           <p class="mt-2">파일의 <b>${esc(n.col)}</b> 칸: ${esc(farm.name)} ${num(n.match)}행${n.others.length ? ` · 다른 이름 ${num(n.others.length)}명 ${num(othersRows)}행` : ""}${n.blank ? ` · 빈 칸 ${num(n.blank)}행` : ""}</p>
           ${n.others.length ? `<details class="mt-1"><summary class="cursor-pointer text-xs text-muted">다른 이름 보기</summary><p class="text-xs text-muted mt-1">${n.others.map((o) => `${esc(o.name)} ${num(o.count)}`).join(", ")}</p></details>` : ""}
-          <div class="flex rounded-xl border border-line overflow-hidden text-sm mt-2" role="group" aria-label="저장할 행">${seg("match", `이 농가 이름 행만 (${num(n.match)})`)}${seg("all", `파일 전체 (${num(fileTotal)})`)}</div>
+          <div class="seg-pill flex rounded-xl border border-line overflow-hidden text-sm mt-2" role="group" aria-label="저장할 행">${seg("match", `이 농가 이름 행만 (${num(n.match)})`)}${seg("all", `파일 전체 (${num(fileTotal)})`)}</div>
           ${P.mode === "match" && !n.match ? warn(`이 파일에 '${esc(farm.name)}' 이름의 행이 없습니다. 다른 농가 파일이 아닌지 확인해주세요.`) : ""}
           ${P.mode === "all" && n.others.length ? warn(`다른 이름의 ${num(othersRows)}행도 모두 <b>${esc(farm.name)}</b> 농가 성적으로 저장됩니다.`) : ""}`
         : warn(`파일에 농가 이름 칸이 없어 대조할 수 없습니다. 모든 행이 <b>${esc(farm.name)}</b> 농가로 저장됩니다.`)}
@@ -277,7 +277,7 @@ export function renderInput(box, { farm, onSaved }) {
   const tabBtn = (id, label) => `<button data-tab="${id}" class="itab flex-1 px-3 py-2 min-h-[44px] ${id === "excel" ? "border-l border-line" : ""} ${st.tab === id ? "bg-brand text-white font-semibold" : "bg-white text-muted"}" aria-pressed="${st.tab === id}">${label}</button>`;
   box.innerHTML = `
     <p class="text-sm mb-3">저장하는 성적은 <b>${esc(farm.name)}</b> 농가로 들어갑니다. 다른 농가라면 농가 선택을 먼저 바꿔주세요.</p>
-    <div class="flex rounded-xl border border-line overflow-hidden text-sm mb-3" role="group" aria-label="입력 방식">${tabBtn("api", "축평원 조회")}${tabBtn("excel", "엑셀 업로드")}</div>
+    <div class="seg-pill flex rounded-xl border border-line overflow-hidden text-sm mb-3" role="group" aria-label="입력 방식">${tabBtn("api", "축평원 조회")}${tabBtn("excel", "엑셀 업로드")}</div>
     <div id="itab-body">${st.tab === "api" ? apiTab(farm) : excelTab(farm)}</div>`;
   box.querySelectorAll(".itab").forEach((b) => b.addEventListener("click", () => { st.tab = b.dataset.tab; redraw(); }));
   if (st.tab === "api") bindApi(box, farm, redraw, onSaved);

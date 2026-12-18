@@ -38,7 +38,7 @@
       --radius-md: 4px;
     }
   </style>
-  <link rel="stylesheet" href="app.css?v=4233ac947b">
+  <link rel="stylesheet" href="app.css?v=307f5305b4">
 </head>
 <body class="bg-page text-ink font-sans antialiased">
 
@@ -67,16 +67,24 @@
   </header>
 
   <!-- 로그인 -->
-  <section id="login" class="hidden max-w-sm mx-auto mt-24 px-4">
-    <h1 class="text-2xl font-semibold font-serif mb-1">한우 스마트 컨설팅</h1>
-    <p class="text-sm text-muted mb-6">대구축협 지도컨설팅 직원 전용입니다. 접속 비밀번호를 입력하세요.</p>
-    <form id="login-form" class="space-y-3">
-      <label class="block text-sm font-medium" for="login-pw">접속 비밀번호</label>
-      <input id="login-pw" type="password" autocomplete="current-password" required
-             class="w-full rounded-lg border border-line bg-white px-3 py-2 focus:outline-2 focus:outline-brand">
-      <p id="login-error" class="hidden text-sm text-neg" role="alert"></p>
-      <button class="w-full rounded-lg bg-brand text-white py-2 font-semibold hover:bg-brand-dark">들어가기</button>
-    </form>
+  <section id="login" class="hidden max-w-sm mx-auto mt-16 sm:mt-24 px-4">
+    <div class="login-card">
+      <div class="flex items-center gap-3 mb-4">
+        <span class="hw-art" aria-hidden="true" style="width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;background:linear-gradient(180deg,#fff -30%,#F8E09A);color:#8A6300;box-shadow:inset 0 0 0 1px rgba(16,24,40,.06)"><svg viewBox="0 0 64 64" width="30" height="30" focusable="false"><rect x="14" y="10" width="36" height="46" rx="5" fill="#fff" stroke="currentColor" stroke-width="4.1"/><rect x="24" y="6" width="16" height="9" rx="3" fill="#fff" stroke="currentColor" stroke-width="3.7"/><path d="M21 26 l3 3 l6 -6 M21 38 l3 3 l6 -6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="4.1"/><path d="M34 27 H43 M34 39 H43 M21 49 H43" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.7"/></svg></span>
+        <div>
+          <h1 class="text-xl font-semibold font-serif leading-tight">한우 스마트 컨설팅</h1>
+          <p class="text-xs text-muted mt-0.5">대구축협 지도컨설팅</p>
+        </div>
+      </div>
+      <p class="text-sm text-muted mb-5">대구축협 지도컨설팅 직원 전용입니다. 접속 비밀번호를 입력하세요.</p>
+      <form id="login-form" class="space-y-3">
+        <label class="block text-sm font-medium text-ink" for="login-pw">접속 비밀번호</label>
+        <input id="login-pw" type="password" autocomplete="current-password" required
+               class="w-full rounded-lg border border-line bg-white px-3 py-2.5 focus:outline-2 focus:outline-brand">
+        <p id="login-error" class="hidden text-sm text-neg" role="alert"></p>
+        <button class="w-full rounded-lg bg-brand text-white py-2.5 min-h-[44px] font-semibold hover:bg-brand-dark">들어가기</button>
+      </form>
+    </div>
   </section>
 
   <!-- 본 화면 (11-18 '2안' — 메뉴는 왼쪽, 농가 선택은 위쪽 '농가 요약 띠'로 분리. 자리 배치는 app.css 의 .shell 격자)
@@ -93,11 +101,16 @@
         </div>
         <div id="farm-picker" class="shell-picker">
           <button id="farm-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="컨설팅 농가 선택"
-                  class="w-full flex items-center justify-between gap-3 rounded-lg border border-line bg-white px-3 py-2 text-left focus:outline-2 focus:outline-brand">
-            <span class="min-w-0 flex flex-wrap items-baseline gap-x-3">
-              <span id="farm-btn-label" class="font-semibold truncate">전체 농가</span>
-              <span id="farm-btn-meta" class="hidden md:inline text-sm text-muted kpi-value"></span></span>
-            <span class="shrink-0 text-sm text-muted"><span class="hidden md:inline">농가 전환 </span><span aria-hidden="true">▾</span></span></button>
+                  class="w-full flex items-center justify-between gap-3 rounded-lg border border-line bg-white px-3 py-2 text-left focus:outline-2 focus:outline-brand xl:flex-col xl:items-stretch xl:gap-1.5 xl:p-3.5">
+            <span class="hidden xl:flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold tracking-wider text-muted">선택 농가</span>
+              <span class="farm-switch-chip">전환 <span aria-hidden="true">▾</span></span>
+            </span>
+            <span class="min-w-0 flex flex-wrap items-baseline gap-x-3 xl:flex-col xl:gap-y-1">
+              <span id="farm-btn-label" class="font-semibold truncate xl:text-[15px] xl:leading-snug">전체 농가</span>
+              <span id="farm-btn-meta" class="hidden md:inline text-sm text-muted kpi-value xl:text-xs xl:leading-relaxed"></span>
+            </span>
+            <span class="farm-switch-chip shrink-0 xl:hidden"><span class="hidden md:inline">농가 전환 </span><span aria-hidden="true">▾</span></span></button>
           <!-- 단추를 눌러 여는 떠 있는 상자 (모든 폭 공통). PC 에서는 띠 왼쪽 아래에 36rem 폭으로 -->
           <div id="farm-panel" class="hidden absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-line bg-white shadow-lg p-2 xl:right-auto xl:w-[36rem]">
             <div id="farm-scope" class="flex mb-2 rounded-lg border border-line overflow-hidden" role="group" aria-label="농가 구분"></div>
@@ -119,6 +132,6 @@
 
   <div id="toast" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-ink text-white px-4 py-2 text-sm shadow-lg"></div>
 
-  <script type="module" src="app.js?v=4233ac947b"></script>
+  <script type="module" src="app.js?v=307f5305b4"></script>
 </body>
 </html>

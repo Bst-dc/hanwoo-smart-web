@@ -1,6 +1,6 @@
 // 3단계 · AI 리포트 — 만들기(서버 백그라운드 작업, 진행 상황을 몇 초마다 받아 옴)·저장된 리포트 보기·내려받기.
 // 휴대폰 화면이 꺼지거나 다른 메뉴로 가도 서버에서 끝까지 만들어 저장한다. 다시 들어오면 진행 중인 작업에 다시 붙는다.
-import { api, card, esc, flash, num } from "../api.js?v=4233ac947b";
+import { api, card, esc, flash, num } from "../api.js?v=307f5305b4";
 
 const POLL_MS = 2500;
 const btn = "rounded-xl px-4 py-3 min-h-[48px] text-sm font-semibold disabled:opacity-50";
@@ -19,16 +19,19 @@ function stopPolling() { clearTimeout(st.pollTimer); st.pollTimer = null; }
 function makeButtons(d) {
   if (!d.api_key) return card('<p class="text-sm text-neg">서버에 Anthropic API 키가 없어 리포트를 만들 수 없습니다. 관리자에게 설정을 요청하세요.</p>');
   const has = (m) => d.last_visit && d.reports.some((r) => r.mode === m && r.visit_number === d.last_visit.visit_number);
-  const one = (mode, title, sub, disabled) => `
+  const one = (mode, title, tag, sub, disabled) => `
     <button data-mode="${mode}" class="gen w-full text-left rounded-2xl border ${st.armed === mode ? "border-neg" : "border-line"} bg-white p-4 active:bg-panel disabled:opacity-50" ${disabled ? "disabled" : ""}>
-      <div class="font-semibold">${esc(title)}</div>
-      <div class="text-xs text-muted mt-1">${esc(sub)}</div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-semibold">${esc(title)}</span>
+        <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${mode === "전문" ? "bg-[#FDF2CE] text-[#855D00]" : "bg-[#EFECE3] text-muted"}">${esc(tag)}</span>
+      </div>
+      <div class="text-xs text-muted mt-1.5">${esc(sub)}</div>
       ${st.armed === mode ? `<div class="text-xs text-neg font-semibold mt-2">한 번 더 누르면 ${d.last_visit.visit_number}차 방문의 기존 [${mode}] 리포트(직접 고친 내용 포함)를 새 리포트로 바꿉니다.</div>`
         : has(mode) ? `<div class="text-xs text-muted mt-2">※ 이미 [${mode}] 리포트가 있습니다. 새로 만들면 바뀌고, 직접 고친 내용도 사라집니다.</div>` : ""}
     </button>`;
-  return `<div class="grid gap-2 sm:grid-cols-2">
-    ${one("전문", "전문자료 기반 리포트", "한우 컨설팅 길라잡이·자가TMR·육종가 자료를 근거로 처방합니다. 느리고 비용이 더 듭니다.", !d.knowledge)}
-    ${one("일반", "일반 리포트 (빠름)", "Claude 의 일반 지식만으로 작성합니다. 빠르고 저렴하지만 자료 인용은 없습니다.", false)}
+  return `<div class="grid gap-2.5 sm:grid-cols-2">
+    ${one("전문", "전문자료 기반 리포트", "자료 근거", "한우 컨설팅 길라잡이·자가TMR·육종가 자료를 근거로 처방합니다. 느리고 비용이 더 듭니다.", !d.knowledge)}
+    ${one("일반", "일반 리포트", "빠른 작성", "Claude 의 일반 지식만으로 작성합니다. 빠르고 저렴하지만 자료 인용은 없습니다.", false)}
   </div>
   <p class="text-xs text-muted mt-2">엔진: ${esc(d.model)} · ${d.knowledge ? "전문자료 사용 가능" : "전문자료를 쓸 수 없음"} · 몇 분 걸릴 수 있습니다. 화면을 꺼도 서버에서 계속 만듭니다.</p>`;
 }
@@ -179,10 +182,13 @@ export async function renderReport(el, ctx) {
   if (st.openId === null && d.reports.length) st.openId = d.reports[0].id;
 
   el.innerHTML = `
-    <div class="rounded-2xl bg-brand-tint border border-brand-line p-3 text-sm"><b>${esc(d.farm.name)}</b>
-      ${d.last_visit ? `<span class="text-muted">· 리포트는 마지막 방문(${num(d.last_visit.visit_number)}차, ${esc(d.last_visit.visit_date)})의 조사표로 만들고 그 방문에 저장합니다.</span>`
-        : '<span class="text-neg">· 방문 기록이 없어 리포트를 DB 에 저장하지 않습니다. 현장조사를 먼저 입력하세요.</span>'}</div>
-    <h3 class="text-base font-bold mt-5 mb-2">리포트 만들기</h3>
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 class="text-xl font-semibold">3단계 · AI 리포트</h2>
+      <p class="text-sm ${d.last_visit ? "text-muted" : "text-neg"}">${d.last_visit
+        ? `마지막 방문(${num(d.last_visit.visit_number)}차, ${esc(d.last_visit.visit_date)}) 조사표 기준으로 작성·저장합니다.`
+        : "방문 기록이 없어 DB 에 저장하지 않습니다. 현장조사를 먼저 입력하세요."}</p>
+    </div>
+    <h3 class="text-base font-bold mt-4 mb-2">리포트 만들기</h3>
     <div id="rp-job" class="mb-3"></div>
     <div id="rp-make">${d.running_job ? "" : makeButtons(d)}</div>
     <!-- 넓은 화면: 왼쪽 저장된 리포트 목록, 오른쪽 본문 (본문 줄 길이는 읽기 좋게 제한) -->

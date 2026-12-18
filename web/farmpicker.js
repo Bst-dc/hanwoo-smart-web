@@ -1,7 +1,7 @@
 // 농가 선택 — 검색 + 조합원/비조합원 구분으로 고른다 (기본 <select> 는 검색이 안 돼서 직접 만든다).
 //   모든 폭에서 위쪽 단추(PC 는 '농가 요약 띠')를 눌러 여는 떠 있는 상자다 (11-18 — 예전에는 PC 왼쪽에 목록을 늘 펼쳐 뒀다).
 //   initFarmPicker({ onSelect }) 한 번, 농가 목록·선택이 바뀌면 renderFarmPicker() 를 부른다.
-import { esc, num, state, store } from "./api.js?v=4233ac947b";
+import { esc, num, state, store } from "./api.js?v=307f5305b4";
 
 const SCOPES = ["전체", "조합원", "비조합원"];
 const ui = { open: false, scope: SCOPES.includes(store.get("farmScope")) ? store.get("farmScope") : "전체", q: "" };   // 고른 구분은 다음에 열어도 그대로
@@ -19,7 +19,7 @@ function matches(f) {
 // 목록은 장부처럼 한 줄에 한 농가 — 이름·지역 | 출하 두수 | 방문 횟수. 0 은 옅게 써서 자료가 빈 농가가 눈에 띄게 한다.
 const ROW = "grid grid-cols-[minmax(0,1fr)_3.5rem_3rem] items-center gap-2";
 const count = (n, unit) => `<span class="kpi-value text-right text-[13px] ${n ? "text-ink" : "text-[#A8ADAC]"}">${Number(n || 0).toLocaleString("ko-KR")}<span class="text-[11px] text-muted">${unit}</span></span>`;
-const rowCls = (on) => `fp-item ${ROW} w-full text-left rounded-md px-3 py-1.5 min-h-[40px] ${on ? "bg-panel font-semibold shadow-[inset_2px_0_0_#1F6B5E]" : "hover:bg-panel active:bg-panel"}`;
+const rowCls = (on) => `fp-item ${ROW} w-full text-left rounded-md px-3 py-1.5 min-h-[40px] ${on ? "bg-panel font-semibold" : "hover:bg-panel active:bg-panel"}`;
 
 function item(f) {
   const on = String(f.id) === String(state.farmId);

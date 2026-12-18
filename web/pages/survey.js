@@ -1,8 +1,8 @@
 // 2단계 · 현장방문조사 — 방문 목록, 조사표 새로 쓰기·고치기.
 // 양식(항목·선택지·기본값)은 서버(/api/surveys/form)가 기존 앱과 같게 준다. 여기서는 그리고 값을 모으기만 한다.
 // 선택 항목은 '선택 안 함(null)'으로 둘 수 있고, 그대로 저장하면 서버가 원래 값을 지킨다.
-import { api, card, esc, flash, num, toast } from "../api.js?v=4233ac947b";
-import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=4233ac947b";
+import { api, card, esc, flash, num, toast } from "../api.js?v=307f5305b4";
+import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=307f5305b4";
 
 const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false };
 let FORM = null;                                    // 양식은 한 번만 받는다
@@ -116,9 +116,11 @@ function listView(d) {
   const next = d.visits.length ? Math.max(...d.visits.map((v) => v.visit_number)) + 1 : 1;
   const hasNewDraft = !!readDraft(LS, d.farm.id, null);
   return `
-    <div class="rounded-2xl bg-brand-tint border border-brand-line p-3 text-sm"><b>${esc(d.farm.name)}</b> <span class="text-muted">(조합원번호 ${esc(d.farm.code || "미등록")}, ${esc(d.farm.region || "지역 미입력")})</span></div>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-xl font-semibold">2단계 · 현장방문조사</h2>
+      <button id="sv-new" class="${btn} w-full sm:w-auto bg-brand text-white">＋ 새 방문조사 작성 (${num(next)}차)${hasNewDraft ? " — 임시 저장본 이어서" : ""}</button>
+    </div>
     ${draftCard(d)}
-    <button id="sv-new" class="${btn} w-full sm:w-auto mt-3 bg-brand text-white">＋ 새 방문조사 작성 (${num(next)}차)${hasNewDraft ? " — 임시 저장본 이어서" : ""}</button>
     <details class="mt-3 rounded-2xl bg-white border border-line p-4">
       <summary class="cursor-pointer text-sm font-semibold">종이 조사표로 현장에서 적고 나중에 입력하기</summary>
       <p class="text-xs text-muted mt-2">A4 로 인쇄해 손으로 적은 뒤, 위 '새 방문조사 작성'에 같은 순서로 옮겨 입력하세요. ${esc(d.farm.name)} 농가의 이름·번호·지역은 미리 적혀 나옵니다.</p>
@@ -130,10 +132,13 @@ function listView(d) {
       </div>
     </details>
     <h3 class="text-base font-bold mt-5 mb-2">방문 기록 <span class="text-sm font-normal text-muted">${num(d.visits.length)}회</span></h3>
-    ${d.visits.length ? `<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">${d.visits.slice().reverse().map((v) => `
+    ${d.visits.length ? `<div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">${d.visits.slice().reverse().map((v) => `
       <button data-visit="${v.id}" class="open w-full text-left rounded-2xl bg-white border border-line p-4 hover:bg-panel active:bg-panel">
-        <div class="flex items-center justify-between gap-2"><span class="font-semibold">${num(v.visit_number)}차 방문</span><span class="text-sm text-muted kpi-value">${esc(v.visit_date)}</span></div>
-        <div class="text-sm text-muted mt-1">${esc(v.investigator || "조사자 미입력")}${v.has_survey ? "" : " · 조사표 비어 있음"} · 눌러서 보기·고치기</div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold">${num(v.visit_number)}차 방문</span>
+          <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold ${v.has_survey ? "bg-[#E9F6EE] text-pos" : "bg-[#EEF2F7] text-muted"}">${v.has_survey ? "작성 완료" : "비어 있음"}</span>
+        </div>
+        <div class="text-sm text-muted mt-1.5 kpi-value">${esc(v.visit_date)} · ${esc(v.investigator || "조사자 미입력")}</div>
       </button>`).join("")}</div>`
       : card('<p class="text-sm text-muted">아직 방문 기록이 없습니다. 위 버튼으로 첫 방문조사를 작성하세요.</p>')}`;
 }
