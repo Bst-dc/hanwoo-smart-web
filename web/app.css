@@ -193,6 +193,7 @@ input, select, textarea { font-size: 16px; }
   html .kpi-tiles > div, html .kpi-tiles > div:nth-child(n) { background: #fff; border: 1px solid #E1E6EE; border-radius: 14px; }
   /* 앱 이동 줄: 34px 알약, 넘치면 가로 밀기, 로그아웃은 밀리지 않게 */
   html .app-bar { background: #fff; border-bottom: 1px solid #E1E6EE; }
+  html .app-bar > div { height: 52px; }
   html .sys-nav { gap: 4px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
   html .sys-nav a { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 999px; color: #4B5563; flex: none; }
   html .sys-nav a:hover { background: #EEF2F7; color: #1d2433; }
