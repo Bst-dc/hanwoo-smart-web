@@ -202,6 +202,22 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
     ]
     _flag_low_backfat(out["comparison"], d)
 
+    # 암소 비교면 인쇄 비교표에 '암소 전체 / 36개월 미만 / 36개월 이상' 평균을 같이 싣는다(12-21 사용자 요청).
+    # 비교와 같은 해·같은 농가. 36개월은 '이상'. 월령이 없는 소는 구간에서 빼고 수만 알린다.
+    # 전국(KOSIS)에는 월령 구분이 없어 전국 값은 암소 전체 한 줄만 준다.
+    if cmp_gender == "암":
+        def band(extra):
+            r = conn.execute(STATS_SELECT + f" WHERE farm_id = ?{stats_year} AND gender = '암'{extra}",
+                             (farm_id, *((cmp_year,) if cmp_year else ()))).fetchone()
+            return {"heads": int(r["total_count"] or 0), "carcass_weight": _num(r["avg_weight"]), "bms": _num(r["avg_bms"]),
+                    "ribeye": _num(r["avg_ribeye"]), "backfat": _num(r["avg_backfat"]), "q1plus": _num(r["rate_1plus_above"]),
+                    "month_age": _num(r["avg_month_age"])}
+        rows = [{"band": "암소 전체", **band("")}, {"band": "36개월 미만", **band(" AND month_age < 36")},
+                {"band": "36개월 이상", **band(" AND month_age >= 36")}]
+        unknown = rows[0]["heads"] - rows[1]["heads"] - rows[2]["heads"]
+        out["cow_age"] = {"rows": [r for r in rows if r["heads"] > 0], "unknown": unknown,
+                          "national": {k: _num(n[k]) for k in ("carcass_weight", "bms", "ribeye", "backfat", "q1plus", "month_age")}}
+
     # 최근 3년(농가에 성적이 있는 해 기준) 추이 — 지표마다 농가 평균과 그 해 전국 평균
     recent = sorted(years, reverse=True)[:3]
     recent.sort()

@@ -1,13 +1,14 @@
 // 한우 스마트 컨설팅 화면 — 로그인, 농가 선택(왼쪽 사이드바, 좁은 화면은 위쪽 단추), 메뉴 전환(본문 위 탭)을 맡고 각 화면은 pages/*.js 가 그린다.
 //   #/dashboard  #/shipment  #/survey  #/report  #/data
-import { api, card, esc, state, store, toast } from "./api.js?v=307f5305b4";
-import { destroyCharts } from "./charts.js?v=307f5305b4";
-import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=307f5305b4";
-import { renderDashboard } from "./pages/dashboard.js?v=307f5305b4";
-import { renderData } from "./pages/data.js?v=307f5305b4";
-import { renderShipment } from "./pages/shipment.js?v=307f5305b4";
-import { renderReport } from "./pages/report.js?v=307f5305b4";
-import { renderSurvey } from "./pages/survey.js?v=307f5305b4";
+import { api, card, esc, state, store, toast } from "./api.js?v=b5287f80a5";
+import { destroyCharts } from "./charts.js?v=b5287f80a5";
+import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=b5287f80a5";
+import { renderDashboard } from "./pages/dashboard.js?v=b5287f80a5";
+import { renderData } from "./pages/data.js?v=b5287f80a5";
+import { renderKpi } from "./pages/kpi.js?v=b5287f80a5";
+import { renderShipment } from "./pages/shipment.js?v=b5287f80a5";
+import { renderReport } from "./pages/report.js?v=b5287f80a5";
+import { renderSurvey } from "./pages/survey.js?v=b5287f80a5";
 
 // ---------- 메뉴 ----------
 // render 가 없는 메뉴는 아직 옮기는 중이다 (기존 Streamlit 앱에서 쓴다).
@@ -16,6 +17,7 @@ const TABS = [
   { id: "shipment", label: "출하성적 비교", title: "1단계 · 출하성적 비교분석" },
   { id: "survey", label: "현장조사", title: "2단계 · 현장방문조사" },
   { id: "report", label: "AI 리포트", title: "3단계 · AI 리포트" },
+  { id: "kpi", label: "컨설팅 KPI", title: "농가 컨설팅 KPI 보고서" },
   { id: "data", label: "데이터 관리", title: "데이터 관리 · 백업" },
 ];
 
@@ -75,6 +77,7 @@ async function renderPage() {
     else if (tab.id === "shipment") await renderShipment(el, { farm, farms: state.farms, isCurrent, onPickFarm, onSaved });
     else if (tab.id === "survey") await renderSurvey(el, { farm, farms: state.farms, isCurrent, onPickFarm, onSaved });
     else if (tab.id === "report") await renderReport(el, { farm, farms: state.farms, isCurrent, onPickFarm });
+    else if (tab.id === "kpi") await renderKpi(el, { farms: state.farms, farmId: state.farmId, isCurrent, onPickFarm });
     else if (tab.id === "data") await renderData(el, { farm, farms: state.farms, isCurrent, onPickFarm, onSaved });
     else el.innerHTML = pending(tab);
   } catch (e) {

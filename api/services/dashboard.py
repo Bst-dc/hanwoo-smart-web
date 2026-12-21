@@ -53,6 +53,25 @@ GROUP BY gender
 ORDER BY gender
 """
 
+# 암소를 도축 월령 36개월 미만·이상으로 나눈 평균 (12-21 사용자 요청). 36개월은 '이상'. 월령이 없는 소는 빼고 따로 센다.
+# 전국(KOSIS)에는 월령 구분이 없어 전국 값은 붙이지 않는다(암소 전체 줄만 전국 값이 있다).
+COW_AGE_SQL = """
+SELECT
+    CASE WHEN month_age < 36 THEN '36개월 미만' ELSE '36개월 이상' END AS band,
+    COUNT(id) AS heads,
+    ROUND(AVG(carcass_weight), 1) AS carcass_weight,
+    ROUND(AVG(bms), 1) AS bms,
+    ROUND(AVG(ribeye), 1) AS ribeye,
+    ROUND(AVG(backfat), 1) AS backfat,
+    ROUND(SUM(CASE WHEN grade_quality IN ('1++', '1+') THEN 1 ELSE 0 END)*100.0/COUNT(id), 1) AS q1plus,
+    ROUND(AVG(month_age), 1) AS month_age
+FROM shipment_records
+WHERE gender = '암' AND month_age IS NOT NULL{member}
+GROUP BY CASE WHEN month_age < 36 THEN '36개월 미만' ELSE '36개월 이상' END
+ORDER BY band
+"""
+COW_AGE_UNKNOWN_SQL = "SELECT COUNT(id) FROM shipment_records WHERE gender = '암' AND month_age IS NULL{member}"
+
 # 성별·연도별 출하두수 — 비교 차트의 전국 값을 방문농가의 연도 비중에 맞추려고 쓴다
 HEADS_BY_YEAR_SQL = "SELECT gender, slaughter_year AS year, COUNT(id) AS heads FROM shipment_records WHERE 1=1{member} GROUP BY gender, slaughter_year"
 
@@ -169,10 +188,16 @@ def build(conn, now: datetime | None = None, member: str = "전체") -> dict:
                         # 같은 지표의 전국 평균 (방문농가 출하 연도 비중에 맞춤). 수소처럼 전국 통계가 없으면 None
                         "national": {k: _nat_weighted(nat.get(g, {}), k, heads_by_year.get(g, {})) for k in COMPARE_KEYS}})
 
+    cow_age = [{"band": r["band"], "heads": int(r["heads"]), **{k: _num(r[k]) for k in COMPARE_KEYS}}
+               for r in conn.execute(COW_AGE_SQL.format(member=_farm_in(member))).fetchall()]
+    cow_age_unknown = int(conn.execute(COW_AGE_UNKNOWN_SQL.format(member=_farm_in(member))).fetchone()[0] or 0)
+
     return {
         "kpi": kpi,
         "trend": {"years": years, "metrics": [{"key": k, "label": label} for k, label in TREND_METRICS], "genders": genders},
         "compare": compare,
+        "cow_age": cow_age,
+        "cow_age_unknown": cow_age_unknown,
         "national_source": source,
         "member": member,
     }
