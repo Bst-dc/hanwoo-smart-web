@@ -144,6 +144,39 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.d["national_source"]["kosis"], "baseline")
 
 
+
+class CowAgeSplitTest(unittest.TestCase):
+    """암소를 도축 월령 36개월 미만·이상으로 나눈 평균 (12-21). 36개월은 '이상'에 들어간다."""
+    def setUp(self):
+        national_stats._cache.update(at=0.0, stats=None, source=None)
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(db_schema.SQLITE_DDL)
+        conn.execute("INSERT INTO farms (id, farm_name) VALUES (1, '가농가')")
+        conn.executemany("""INSERT INTO shipment_records
+            (farm_id, animal_no, gender, slaughter_year, carcass_weight, grade_quality, bms, ribeye, backfat, month_age)
+            VALUES (1, ?, ?, 2025, ?, ?, ?, ?, ?, ?)""", [
+            ("k1", "암", 350, "1+", 5, 85, 11, 30),
+            ("k2", "암", 370, "1++", 7, 89, 13, 35.9),
+            ("k3", "암", 400, "2", 3, 92, 15, 36),
+            ("k4", "암", 380, "1", 4, 88, 12, None),       # 월령 없음 → 어느 구간에도 넣지 않는다
+            ("s1", "거세", 480, "1+", 6, 100, 12, 30),     # 거세는 나누지 않는다
+        ])
+        self.d = dashboard.build(conn, NOW)
+
+    def test_bands(self):
+        bands = {b["band"]: b for b in self.d["cow_age"]}
+        self.assertEqual(list(bands), ["36개월 미만", "36개월 이상"])
+        lo, hi = bands["36개월 미만"], bands["36개월 이상"]
+        self.assertEqual((lo["heads"], lo["carcass_weight"], lo["q1plus"], lo["month_age"]), (2, 360.0, 100.0, 33.0))
+        self.assertEqual((hi["heads"], hi["carcass_weight"], hi["q1plus"], hi["month_age"]), (1, 400.0, 0.0, 36.0))
+
+    def test_unknown_age_is_counted_apart(self):
+        self.assertEqual(self.d["cow_age_unknown"], 1)
+        cow = {r["gender"]: r for r in self.d["compare"]}["암"]
+        self.assertEqual(cow["heads"], 4)                               # 암소 전체에는 들어간다
+
+
 class EmptyDbTest(unittest.TestCase):
     def test_empty_db_does_not_break(self):
         conn = sqlite3.connect(":memory:")

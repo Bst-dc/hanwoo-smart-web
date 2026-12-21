@@ -1,7 +1,7 @@
 // 종합 현황 대시보드 — KPI 카드, 누락 농가 명단, 연도별 추이 차트·집계표, 거세우 vs 암소 비교.
 // 값은 서버(/api/dashboard)가 기존 앱과 같은 공식으로 계산해 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=307f5305b4";
-import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=307f5305b4";
+import { api, card, esc, num, table } from "../api.js?v=b5287f80a5";
+import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=b5287f80a5";
 
 
 // 요약 숫자: 칸마다 카드를 따로 두지 않고, 한 상자를 선으로 나눈 한 줄로 (시험농장 DESIGN.md 2절)
@@ -49,8 +49,14 @@ const COMPARE_METRICS = [["carcass_weight", "도체중 (kg)"], ["bms", "BMS"], [
 
 function compareTable(d) {
   const columns = ["성별", "출하두수", "도체중 (kg)", "BMS", "단면적 (㎠)", "등지방 (mm)", "1+ 이상 (%)", "월령"];
-  const rows = d.compare.map((r) => [r.gender, num(r.heads), fmt1(r.carcass_weight), fmt1(r.bms), fmt1(r.ribeye), fmt1(r.backfat), fmt1(r.q1plus), fmt1(r.month_age)]);
-  return table({ columns, rows }, { align: Object.fromEntries(columns.map((c, i) => [c, i === 0 ? "left" : "center"])) });
+  const line = (name, r) => [name, num(r.heads), fmt1(r.carcass_weight), fmt1(r.bms), fmt1(r.ribeye), fmt1(r.backfat), fmt1(r.q1plus), fmt1(r.month_age)];
+  // 암소는 전체 줄 아래에 도축 월령 36개월 미만·이상을 나눠 보인다(12-21). 36개월은 '이상'.
+  const rows = d.compare.flatMap((r) => (r.gender === "암" && d.cow_age?.length
+    ? [line("암 (전체)", r), ...d.cow_age.map((b) => line(`└ ${b.band}`, b))]
+    : [line(r.gender, r)]));
+  const note = d.cow_age?.length
+    ? `<p class="text-xs text-muted mt-2">※ 암소는 도축 월령으로 나눴습니다(36개월은 '이상'). 전국 통계에는 월령 구분이 없어 오른쪽 전국 비교는 암소 전체만 합니다.${d.cow_age_unknown ? ` 월령이 없는 암소 ${num(d.cow_age_unknown)}두는 구간에서 뺐습니다.` : ""}</p>` : "";
+  return table({ columns, rows }, { align: Object.fromEntries(columns.map((c, i) => [c, i === 0 ? "left" : "center"])) }) + note;
 }
 
 const MEMBERS = ["전체", "조합원", "비조합원"];

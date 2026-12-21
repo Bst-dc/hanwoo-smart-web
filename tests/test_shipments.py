@@ -186,5 +186,40 @@ class AlertTest(unittest.TestCase):
         self.assertEqual(shipments._when(datetime(2026, 10, 17, 14, 24, 15, tzinfo=timezone.utc)), "2026-10-17 23:24")
 
 
+
+class CowAgeSplitTest(unittest.TestCase):
+    """암소 비교일 때 인쇄 비교표용 '암소 전체 / 36개월 미만 / 36개월 이상' 평균 (12-21). 비교 연도와 같은 해만."""
+    def setUp(self):
+        national_stats._cache.update(at=0.0, stats=None, source=None)
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(db_schema.SQLITE_DDL)
+        conn.execute("INSERT INTO farms (id, farm_name) VALUES (1, '가농가')")
+        conn.executemany("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year,
+            carcass_weight, grade_quality, grade_yield, bms, ribeye, backfat, month_age) VALUES (1,?,?,?,?,?,?,?,?,?,?,?)""", [
+            ("k1", "암", "2025-03-01", 2025, 350, "1+", "B", 5, 85, 11, 30),
+            ("k2", "암", "2025-04-01", 2025, 370, "1++", "A", 7, 89, 13, 35.9),
+            ("k3", "암", "2025-05-01", 2025, 400, "2", "C", 3, 92, 15, 36),
+            ("k4", "암", "2025-06-01", 2025, 380, "1", "B", 4, 88, 12, None),
+            ("k5", "암", "2024-06-01", 2024, 999, "1", "B", 4, 88, 12, 30),    # 다른 해 → 빠진다
+        ])
+        self.conn = conn
+
+    def test_bands_for_cows(self):
+        ca = shipments.build(self.conn, 1, None, "암", now=NOW)["cow_age"]
+        rows = {r["band"]: r for r in ca["rows"]}
+        self.assertEqual(list(rows), ["암소 전체", "36개월 미만", "36개월 이상"])
+        self.assertEqual((rows["암소 전체"]["heads"], rows["암소 전체"]["carcass_weight"]), (4, 375.0))
+        self.assertEqual((rows["36개월 미만"]["heads"], rows["36개월 미만"]["carcass_weight"], rows["36개월 미만"]["q1plus"]), (2, 360.0, 100.0))
+        self.assertEqual((rows["36개월 이상"]["heads"], rows["36개월 이상"]["carcass_weight"]), (1, 400.0))
+        self.assertEqual(ca["unknown"], 1)
+        self.assertEqual(ca["national"]["carcass_weight"], 377.3)          # 전국은 암소 전체(2025 연보)만
+
+    def test_steers_have_no_split(self):
+        self.conn.execute("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year, carcass_weight, month_age)
+            VALUES (1, 's1', '거세', '2025-07-01', 2025, 480, 30)""")
+        self.assertNotIn("cow_age", shipments.build(self.conn, 1, None, "거세", now=NOW))
+
+
 if __name__ == "__main__":
     unittest.main()
