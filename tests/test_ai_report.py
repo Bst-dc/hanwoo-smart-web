@@ -88,10 +88,10 @@ class DataTest(unittest.TestCase):
 
     def test_profit_estimate_with_fixed_prices(self):
         p = report_data.profit_estimate(self.conn, 1, "거세", STATS, prices={})
-        # 농가: 470kg × (23038 + 18165)/2,  전국 2026: 486.7kg(추정) × Σ(등급단가 × 비율)
+        # 농가: 470kg × (23038 + 18165)/2,  전국 2026: 486.6kg(축평원 소도체분석센터) × Σ(등급단가 × 비율)
         farm = 470.0 * (23038 + 18165) / 2
         nat_kg = 23038 * .462 + 19590 * .284 + 18165 * .186 + 14969 * .06 + 12735 * .007      # 전국 2026 거세 육질 비율(KOSIS 월별)
-        nat = 486.7 * nat_kg
+        nat = 486.6 * nat_kg
         self.assertEqual(p["farm_revenue_per_head_est"], int(round(farm)))
         self.assertEqual(p["national_revenue_per_head_est"], int(round(nat)))
         self.assertEqual(p["total_diff_revenue"], round(farm - nat) * 2)
