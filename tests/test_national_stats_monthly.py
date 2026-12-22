@@ -136,7 +136,7 @@ class FetchAndMergeTest(unittest.TestCase):
 
     def test_baseline_matches_the_verified_kosis_values(self):
         # 2023~2025 도체성적 4개는 통계연보(판정 전체), 2026 은 KOSIS 상세분석 월별 두수 가중 평균
-        self.assertEqual(ns.BASELINE["거세"]["도체중"], {2023: 467.0, 2024: 470.6, 2025: 478.1, 2026: 486.7})
+        self.assertEqual(ns.BASELINE["거세"]["도체중"], {2023: 467.0, 2024: 470.6, 2025: 478.1, 2026: 486.6})
         self.assertEqual(ns.BASELINE["암"]["단면적"], {2023: 86.3, 2024: 87.2, 2025: 88.8, 2026: 90.0})
         self.assertEqual(ns.BASELINE["암"]["grade_yield"][2026], {"A": 31.0, "B": 50.2, "C": 18.6})      # 예전에는 비어 있었다
 
@@ -163,7 +163,7 @@ class FetchAndMergeTest(unittest.TestCase):
         merged = ns.merge(ns.BASELINE, live)
         self.assertEqual(merged["암"]["단면적"][2026], 90.0)           # 88.8 + 1.2
         self.assertEqual(merged["암"]["도체중"][2026], 383.7)          # 377.3 + 6.4
-        self.assertEqual(merged["거세"]["단면적"][2026], 102.2)        # 100.3 + 1.9
+        self.assertEqual(merged["거세"]["단면적"][2026], 103.6)        # MANUAL(축평원 소도체분석센터)이 연보+변화분 추정(102.2)을 덮는다
         self.assertEqual(merged["거세"]["grade_quality"][2026], {"1+이상": 74.7})   # 등급은 손대지 않는다
 
     def test_estimate_needs_kosis_value_for_the_yearbook_year(self):
@@ -179,7 +179,7 @@ class FetchAndMergeTest(unittest.TestCase):
         self.assertEqual({k: ns.BASELINE["암"][k][2026] for k in ("도체중", "BMS", "등지방", "단면적")},
                          {"도체중": 383.7, "BMS": 4.7, "등지방": 13.1, "단면적": 90.0})
         self.assertEqual({k: ns.BASELINE["거세"][k][2026] for k in ("도체중", "BMS", "등지방", "단면적")},
-                         {"도체중": 486.7, "BMS": 6.5, "등지방": 12.7, "단면적": 102.2})
+                         {"도체중": 486.6, "BMS": 6.5, "등지방": 12.5, "단면적": 103.6})
 
 if __name__ == "__main__":
     unittest.main()

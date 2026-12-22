@@ -119,7 +119,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(t["years"], [2023, 2024, 2025, 2026])
         s = t["genders"]["거세"]["series"]["carcass_weight"]
         self.assertEqual(s["farm"], [None, None, 475.0, None])
-        self.assertEqual(s["national"], [467.0, 470.6, 478.1, 486.7])
+        self.assertEqual(s["national"], [467.0, 470.6, 478.1, 486.6])
         self.assertEqual(t["genders"]["거세"]["series"]["bms"]["national"][3], 6.5)        # 2026 확인값(MANUAL)
         cow = t["genders"]["암"]
         self.assertEqual(cow["series"]["c_grade"]["farm"], [None, None, None, 0.0])
