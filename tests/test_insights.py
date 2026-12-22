@@ -53,6 +53,8 @@ class SpreadTest(unittest.TestCase):
     def test_bottom_20_percent_and_lift(self):
         sp = insights.spread(insights._rows(_conn(), 1, "암", [2025]), 377.3, 4.7)
         self.assertTrue(sp["has_data"])
+        self.assertEqual([b["year"] for b in sp["by_year"]], [2025])
+        self.assertEqual(sp["by_year"][0]["weight"]["avg"], 385.0)
         w = sp["weight"]
         # 평균 2310/6 = 385.0, 표준편차 sqrt(12550/6) = 45.7
         self.assertEqual((w["avg"], w["sd"], w["min"], w["max"], w["national"]), (385.0, 45.7, 300.0, 430.0, 377.3))
@@ -260,6 +262,12 @@ class AttachedToShipmentsTest(unittest.TestCase):
         by = {b["year"]: b for b in ins["grades"]["by_year"]}
         self.assertEqual((by[2024]["n"], by[2024]["quality"][3]["rate"], by[2024]["nat_q1plus"]), (1, 100.0, 35.4))
         self.assertEqual(ins["spread"]["bottom"][0]["year"], 2024)
+        # 연도별로 나눈다: 각 해의 전국 값을 그 해와 비교 (2024 연보 371.0, 2025 연보 377.3)
+        by = {b["year"]: b for b in ins["spread"]["by_year"]}
+        self.assertEqual(sorted(by), [2024, 2025])
+        self.assertEqual((by[2024]["n"], by[2024]["weight"]["avg"], by[2024]["weight"]["national"]), (1, 250.0, 371.0))
+        self.assertEqual(by[2025]["weight"]["national"], 377.3)
+        self.assertEqual(by[2024]["bms"]["national"], 4.6)
         self.assertIn("최근 2년 도체중 하위", " ".join(ins["summary"]["watch"]))
 
     def test_nat_mean_skips_missing_years(self):

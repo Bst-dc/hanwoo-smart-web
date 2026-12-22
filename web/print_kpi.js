@@ -1,6 +1,6 @@
 // 농가 컨설팅 KPI 보고서 A4 인쇄 · HTML 내려받기.
 // 이미 불러온 /api/kpi 응답(d)으로 A4 2쪽 분량의 독립 HTML 보고서를 만들어 새 탭에서 연다.
-import { esc, num } from "./api.js?v=b5287f80a5";
+import { esc, num } from "./api.js?v=d193e77d42";
 
 const fmt1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
 const won = (v) => (v === null || v === undefined ? "-" : `${Math.round(Number(v)).toLocaleString("ko-KR")}원`);
