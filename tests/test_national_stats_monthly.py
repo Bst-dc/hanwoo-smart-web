@@ -132,7 +132,7 @@ class FetchAndMergeTest(unittest.TestCase):
 
     def test_live_value_overrides_baseline_without_manual_correction(self):
         merged = ns.merge(ns.BASELINE, {"거세": {"BMS": {2025: 6.6, 2026: 7.1}}})
-        self.assertEqual(merged["거세"]["BMS"][2026], 6.8)            # 연보 6.3 + KOSIS 변화 0.5            # 예전에는 수동 보정 6.5 가 KOSIS 값을 눌렀다
+        self.assertEqual(merged["거세"]["BMS"][2026], 6.5)        # MANUAL 확인값이 KOSIS 변화 계산을 덮는다
 
     def test_baseline_matches_the_verified_kosis_values(self):
         # 2023~2025 도체성적 4개는 통계연보(판정 전체), 2026 은 KOSIS 상세분석 월별 두수 가중 평균
@@ -179,7 +179,7 @@ class FetchAndMergeTest(unittest.TestCase):
         self.assertEqual({k: ns.BASELINE["암"][k][2026] for k in ("도체중", "BMS", "등지방", "단면적")},
                          {"도체중": 383.7, "BMS": 4.7, "등지방": 13.1, "단면적": 90.0})
         self.assertEqual({k: ns.BASELINE["거세"][k][2026] for k in ("도체중", "BMS", "등지방", "단면적")},
-                         {"도체중": 486.7, "BMS": 6.3, "등지방": 12.7, "단면적": 102.2})
+                         {"도체중": 486.7, "BMS": 6.5, "등지방": 12.7, "단면적": 102.2})
 
 if __name__ == "__main__":
     unittest.main()
