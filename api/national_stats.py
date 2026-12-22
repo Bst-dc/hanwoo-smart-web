@@ -30,6 +30,7 @@ log = logging.getLogger("consulting.national")
 # KOSIS 상세분석 표는 판정한 소의 일부만 담아 도체중·등심·BMS 가 조금 높게 나온다.
 # 연보가 없는 해(2026 등)는 '마지막 연보 값 + 상세분석의 변화분'으로 추정한다(사용자 결정 2026-12-14, merge 참고).
 # 사용자가 확인해 준 값(KOSIS·연보 계산과 다를 때 최우선). 키: (성별, 지표, 연도)
+# 축산물품질평가원 자료 값(사용자 확인). 키: (성별, 지표, 연도)
 MANUAL = {("거세", "BMS", 2026): 6.5}
 
 YEARBOOK = {
@@ -227,7 +228,7 @@ def merge(baseline: dict, live: dict | None) -> dict:
                     target[year] = baseline[gender][metric][year]   # 상세분석 값을 그대로 두지 않는다
                 else:
                     target.pop(year, None)
-    # 사용자 확인값(2026-12-22): 2026 거세 평균 근내지방 6.5. 출처가 KOSIS 상세분석·추정과 다르므로 마지막에 덮어쓴다.
+    # 2026 거세 평균 근내지방 6.5 는 축산물품질평가원 자료 값이다(2026-12-22 확인). KOSIS 상세분석·추정과 달라 마지막에 덮어쓴다.
     for (gender, metric, year), val in MANUAL.items():
         merged.setdefault(gender, {}).setdefault(metric, {})[year] = val
     return merged
