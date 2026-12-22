@@ -102,8 +102,25 @@ def _item(r) -> dict:
             "grade": f'{r["grade_quality"] or ""}{r["grade_yield"] or ""}' or "-", "backfat": num(r["backfat"]), "month_age": num(r["month_age"])}
 
 
-def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
-    """개체마다 도체중·BMS 점, 평균·표준편차(모집단), 도체중·BMS 각각 하위 20% 와 그 개체를 빼면 평균이 얼마나 오르는지."""
+def _by_year(rows, nat_w: dict, nat_b: dict) -> list[dict]:
+    """연도별 농가 평균·편차와 그 해 전국 값(연도마다 따로 비교한다)."""
+    out = []
+    for y in sorted({r["slaughter_year"] for r in rows if r["slaughter_year"] is not None}):
+        ry = [r for r in rows if r["slaughter_year"] == y]
+        w = [float(r["carcass_weight"]) for r in ry if r["carcass_weight"] is not None]
+        b = [float(r["bms"]) for r in ry if r["bms"] is not None]
+        if not w:
+            continue
+        item = {"year": y, "n": len(w), "weight": {**_stat(w, [y] * len(w)), "national": nat_w.get(y)}, "bms": None}
+        if b:
+            item["bms"] = {**_stat(b, [y] * len(b)), "national": nat_b.get(y)}
+        out.append(item)
+    return out
+
+
+def spread(rows, nat_weight: float | None, nat_bms: float | None, nat_w_by_year: dict | None = None, nat_b_by_year: dict | None = None) -> dict:
+    """개체마다 도체중·BMS 점, 평균·표준편차(모집단), 도체중·BMS 각각 하위 20% 와 그 개체를 빼면 평균이 얼마나 오르는지.
+    by_year: 연도별 농가 평균과 그 해 전국 값(nat_*_by_year)."""
     w = [r for r in rows if r["carcass_weight"] is not None]
     if len(w) < SPREAD_MIN:
         return {"has_data": False, "n": len(w), "min_n": SPREAD_MIN}
@@ -122,6 +139,7 @@ def spread(rows, nat_weight: float | None, nat_bms: float | None) -> dict:
         out["bms"] = {**_stat(bms, [r["slaughter_year"] for r in b_rows]), "national": nat_bms}
         b_ordered, bk, blift = _bottom(b_rows, "bms", tie="carcass_weight")
         out.update(bms_bottom_n=bk, bms_lift=blift, bms_bottom=[_item(r) for r in b_ordered[:min(bk, BOTTOM_SHOW)]])
+    out["by_year"] = _by_year(rows, nat_w_by_year or {}, nat_b_by_year or {})
     return out
 
 
@@ -307,7 +325,8 @@ def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: 
         log.warning("등급 분포 계산 실패 (%s)", type(e).__name__)
         out["grades"] = None
     try:
-        out["spread"] = spread(rows, nat_mean(nat.get("도체중"), years), nat_mean(nat.get("BMS"), years))
+        out["spread"] = spread(rows, nat_mean(nat.get("도체중"), years), nat_mean(nat.get("BMS"), years),
+                               nat.get("도체중") or {}, nat.get("BMS") or {})
     except Exception as e:                       # noqa: BLE001
         log.warning("개체 편차 계산 실패 (%s)", type(e).__name__)
         out["spread"] = {"has_data": False, "n": len(rows), "min_n": SPREAD_MIN}

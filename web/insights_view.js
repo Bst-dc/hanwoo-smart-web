@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=b5287f80a5";
+import { esc } from "./api.js?v=d193e77d42";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -120,7 +120,12 @@ function strip(s, label, integer) {
 export function spreadHtml(sp) {
   if (!sp) return "";
   if (!sp.has_data) return `<div class="ins"><p class="note">출하 두수가 ${sp.n}두라 편차를 보지 않습니다 (${sp.min_n}두 이상일 때 계산).</p></div>`;
-  const line = (label, s) => (s ? `<tr><th scope="row">${label}</th><td>${f1(s.avg)}</td><td>±${f1(s.sd)}</td><td>${f1(s.min)}</td><td>${f1(s.max)}</td></tr>` : "");
+  // 연도별 행: 그 해 농가 평균을 그 해 전국 값과 나란히 본다. 마지막 행은 전체(두 해 이상일 때 연도 평균과 비교).
+  const cell = (v) => (v === null || v === undefined ? "-" : f1(v));
+  const yearRow = (label, n, b, w) => `<tr><th scope="row">${label}</th><td>${n}</td><td>${b ? f1(b.avg) : "-"}</td><td>${cell(b?.national)}</td><td>${f1(w.avg)}</td><td>${cell(w.national)}</td><td>±${f1(w.sd)}</td></tr>`;
+  const yrs = sp.by_year || [];
+  const rows = yrs.map((y) => yearRow(`${y.year}년`, y.n, y.bms, y.weight)).join("")
+    + (yrs.length > 1 ? yearRow("전체", sp.n, sp.bms, sp.weight) : "");
   // 하위 개체 표: 기준 칸(BMS 또는 도체중)을 굵게
   const bottomTable = (list, boldKey) => `<table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">BMS</th><th scope="col">도체중 (kg)</th><th scope="col">등급</th><th scope="col">등지방 (mm)</th><th scope="col">출하월령</th></tr></thead><tbody>
     ${list.map((b) => { const B = (k, v) => (k === boldKey ? `<b>${v}</b>` : v);
@@ -135,8 +140,8 @@ export function spreadHtml(sp) {
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/></svg>전국 평균</span></div>
     ${sp.bms ? `<h4>근내지방도 <small>(BMS · ${sp.bms.values.length}두)</small></h4>${strip(sp.bms, "근내지방도", true)}` : ""}
     <h4>도체중 <small>(kg · ${sp.n}두)</small></h4>${strip(sp.weight, "도체중", false)}
-    <table style="margin-top:8px"><thead><tr><th scope="col"></th><th scope="col">평균</th><th scope="col">편차 (표준편차)</th><th scope="col">최저</th><th scope="col">최고</th></tr></thead>
-      <tbody>${line("BMS", sp.bms)}${line("도체중 (kg)", sp.weight)}</tbody></table>
+    <table style="margin-top:8px"><thead><tr><th scope="col">연도</th><th scope="col">두수</th><th scope="col">BMS 농가</th><th scope="col">BMS 전국</th><th scope="col">도체중 농가 (kg)</th><th scope="col">도체중 전국 (kg)</th><th scope="col">도체중 편차</th></tr></thead>
+      <tbody>${rows}</tbody></table>
     ${bmsBottom}
     ${wBottom}
     </div>`;
@@ -163,7 +168,20 @@ function yieldChart(yc) {
   g += `<line x1="${L}" y1="${T + ph}" x2="${L + pw}" y2="${T + ph}" stroke="#333"/>`;
   if (has(nat.ribeye)) g += `<line x1="${X(nat.ribeye)}" y1="${T}" x2="${X(nat.ribeye)}" y2="${T + ph}" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/><text x="${X(nat.ribeye) + 4}" y="${T + 11}" font-size="12" fill="#444">전국 ${f1(nat.ribeye)}</text>`;
   if (has(nat.backfat)) g += `<line x1="${L}" y1="${Y(nat.backfat)}" x2="${L + pw}" y2="${Y(nat.backfat)}" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/><text x="${L + pw - 2}" y="${Y(nat.backfat) - 5}" font-size="12" fill="#444" text-anchor="end">전국 ${f1(nat.backfat)}</text>`;
-  g += `<text x="${L + 6}" y="${T + 13}" font-size="12" fill="${NAT_LINE}" paint-order="stroke" stroke="#fff" stroke-width="3">↖ 등지방 두껍고 등심 작은 쪽</text>`;
+  // 전국 선으로 4등분해 점이 가장 많은 칸을 옅게 칠하고 두수·비율을 적는다 (칸 이름은 등지방·등심 방향)
+  if (has(nat.ribeye) && has(nat.backfat) && yc.points.length) {
+    const names = { tl: "등지방 두껍고 등심 작은 쪽", tr: "등지방 두껍고 등심 큰 쪽", bl: "등지방 얇고 등심 작은 쪽", br: "등지방 얇고 등심 큰 쪽" };
+    const cnt = { tl: 0, tr: 0, bl: 0, br: 0 };
+    for (const p of yc.points) cnt[(p.backfat > nat.backfat ? "t" : "b") + (p.ribeye < nat.ribeye ? "l" : "r")]++;
+    const key = Object.keys(cnt).reduce((a, b) => (cnt[b] > cnt[a] ? b : a));
+    const left = key[1] === "l", top = key[0] === "t";
+    const rx = left ? L : X(nat.ribeye), rw = left ? X(nat.ribeye) - L : L + pw - X(nat.ribeye);
+    const ry = top ? T : Y(nat.backfat), rh = top ? Y(nat.backfat) - T : T + ph - Y(nat.backfat);
+    const tx = left ? rx + 6 : rx + rw - 6, ty = top ? ry + 14 : ry + rh - 8;
+    const pct = Math.round((cnt[key] / yc.points.length) * 100);
+    g += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="#fde68a" fill-opacity="0.35"/>`
+      + `<text x="${tx}" y="${ty}" font-size="12" font-weight="700" fill="#111" text-anchor="${left ? "start" : "end"}" paint-order="stroke" stroke="#fff" stroke-width="3">${names[key]} · ${cnt[key]}두 (${pct}%)</text>`;
+  }
   for (const grade of ["B", "A", "C"]) {       // C 를 맨 위에 그려 가려지지 않게
     for (const p of yc.points.filter((q) => q.grade === grade)) {
       const cx = X(p.ribeye).toFixed(1), cy = Y(p.backfat).toFixed(1), r = rad(p.weight);
