@@ -1,7 +1,7 @@
 // 출하성적 입력 — 축평원 이력번호 조회 → 검토·선별 → 저장, 엑셀 미리보기 → 저장.
 // 조회·미리보기는 DB 에 쓰지 않는다. '저장' 버튼만 운영 DB 에 쓴다 (저장 규칙은 서버가 기존 앱과 같게 지킨다).
-import { api, esc, flash, num, table } from "../api.js?v=d193e77d42";
-import { LOOKUP_MAX, splitForLookup } from "../lookup_split.js?v=d193e77d42";
+import { api, esc, flash, num, table } from "../api.js?v=f47248c250";
+import { LOOKUP_MAX, splitForLookup } from "../lookup_split.js?v=f47248c250";
 
 const STATUS = {
   new: ["신규", "bg-brand-tint text-pos"],
