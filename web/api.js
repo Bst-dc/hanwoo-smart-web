@@ -61,12 +61,13 @@ export const store = {
 
 // 표: columns 와 rows(배열의 배열)를 그린다. 숫자 열은 헤더와 값을 같이 가운데 정렬한다.
 // align 으로 열마다 "left" | "center" | "right" 를 직접 정할 수 있다.
-export function table({ columns, rows }, { fmt = {}, align = {}, empty = "데이터가 없습니다." } = {}) {
+// raw: HTML 을 그대로 넣을 열 이름 집합(서버가 만든 글자가 아니라 화면 코드가 만든 span·button 만 넣는다)
+export function table({ columns, rows }, { fmt = {}, align = {}, raw = new Set(), empty = "데이터가 없습니다." } = {}) {
   if (!rows.length) return `<p class="text-sm text-muted">${esc(empty)}</p>`;
   const colAlign = columns.map((c, i) => align[c] ?? (rows.some((r) => typeof r[i] === "number") ? "center" : "left"));
   const cls = { left: "text-left", center: "text-center", right: "text-right" };
   const cell = (c, v) => (v === null || v === undefined || v === "" ? '<span class="text-muted">-</span>'
-    : esc(fmt[c] ? fmt[c](v) : typeof v === "number" ? num(v) : v));
+    : raw.has(c) ? String(v) : esc(fmt[c] ? fmt[c](v) : typeof v === "number" ? num(v) : v));
   return `<div class="table-wrap sticky-first border border-line rounded-xl"><table class="w-full text-sm">
     <thead class="bg-panel"><tr>${columns.map((c, i) => `<th class="px-3 py-2 ${cls[colAlign[i]]} font-semibold whitespace-nowrap">${esc(c)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map((r) => `<tr class="border-t border-line">${r.map((v, i) =>

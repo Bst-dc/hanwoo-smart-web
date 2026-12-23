@@ -12,6 +12,12 @@ from .. import national_stats
 MEMBERS = ("전체", "조합원", "비조합원")
 GENDERS = ("거세", "암")
 
+# 단가·수취액은 기록된 두수가 이보다 적으면 평균을 내지 않는다(몇 두로 낸 평균이 전체처럼 보이는 것을 막는다)
+MIN_PRICED_HEADS = 5
+# 컨설팅 전·후 비교는 비교 가능한 농가·'후' 출하 두수가 이보다 적으면 참고용으로 알린다
+MIN_COMPARE_FARMS = 5
+MIN_AFTER_HEADS = 30
+
 
 def _r(val, digits=1):
     return None if val is None else round(float(val), digits)
@@ -93,8 +99,8 @@ def _summarize_shipments(rows: list[dict]) -> dict:
         "backfat": _avg([r["backfat"] for r in rows]),
         "month_age": _avg([r["month_age"] for r in rows]),
         "yield_ab": _pct(y_ab, len(y_rows)),
-        "price_per_kg": round(sum(prices) / len(prices)) if prices else None,
-        "total_price": round(sum(totals) / len(totals)) if totals else None,
+        "price_per_kg": round(sum(prices) / len(prices)) if len(prices) >= MIN_PRICED_HEADS else None,
+        "total_price": round(sum(totals) / len(totals)) if len(totals) >= MIN_PRICED_HEADS else None,
         "priced_heads": len(totals),
     }
 
@@ -106,6 +112,10 @@ def build(conn, member: str = "전체", year: str = "전체", gender: str = "거
         raise ValueError(f"알 수 없는 성별: {gender}")
     now = now or datetime.now()
     year_int = None if year in ("전체", "", None) else int(year)
+
+    # 0. 화면에 보여 줄 농가 구분(농가가 하나도 없는 구분은 뺀다)
+    present = {r["member_type"] for r in conn.execute("SELECT DISTINCT member_type FROM farms").fetchall()}
+    member_options = ["전체"] + [m for m in MEMBERS[1:] if m in present]
 
     # 1. 농가 목록
     farm_sql = "SELECT id, farm_name, region, total_heads, member_type FROM farms"
@@ -313,6 +323,7 @@ def build(conn, member: str = "전체", year: str = "전체", gender: str = "거
         "comparable_farms": len(farm_comparisons),
         "improved_farms": improved_cnt,
         "improved_rate": _pct(improved_cnt, len(farm_comparisons)),
+        "small_sample": len(farm_comparisons) < MIN_COMPARE_FARMS or aft_sum["heads"] < MIN_AFTER_HEADS,
         "before": bef_sum,
         "after": aft_sum,
         "delta": ba_delta,
@@ -328,6 +339,8 @@ def build(conn, member: str = "전체", year: str = "전체", gender: str = "거
     )
     economics = {
         "priced_heads": perf_sum["priced_heads"],
+        "min_priced_heads": MIN_PRICED_HEADS,
+        "before_priced_heads": bef_sum["priced_heads"],
         "avg_price_per_kg": perf_sum["price_per_kg"],
         "avg_total_price": perf_sum["total_price"],
         "before_avg_price_per_kg": bef_sum["price_per_kg"],
@@ -344,6 +357,7 @@ def build(conn, member: str = "전체", year: str = "전체", gender: str = "거
         "generated_at": now.strftime("%Y-%m-%d"),
         "filters": {"member": member, "year": "전체" if year_int is None else str(year_int), "gender": gender},
         "available_years": available_years,
+        "member_options": member_options,
         "national_source": nat_source,
         "activity": activity,
         "performance": performance,

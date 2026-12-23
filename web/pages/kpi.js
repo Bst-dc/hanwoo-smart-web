@@ -1,7 +1,7 @@
 // 농가 컨설팅 KPI 보고서 화면 — 투입(활동) · 출하성적(전국비교) · 전/후 개선효과 · 농가 수익성 + A4 PDF 인쇄.
-import { api, card, esc, num, table } from "../api.js?v=89d44bbdbc";
-import { destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=89d44bbdbc";
-import { openKpiReportPrint } from "../print_kpi.js?v=89d44bbdbc";
+import { api, card, esc, num, table } from "../api.js?v=d9bc3a8825";
+import { destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=d9bc3a8825";
+import { openKpiReportPrint } from "../print_kpi.js?v=d9bc3a8825";
 
 const MEMBERS = ["전체", "조합원", "비조합원"];
 const GENDERS = ["거세", "암"];
@@ -111,13 +111,14 @@ export async function renderKpi(el, ctx) {
   const weight = p.metrics.find((m) => m.key === "carcass_weight");
   const age = p.metrics.find((m) => m.key === "month_age");
 
+  if (d.member_options && !d.member_options.includes(member)) member = "전체";
   const yearOptions = ["전체", ...d.available_years.map(String)];
   if (!yearOptions.includes(year)) year = "전체";
 
   el.innerHTML = `<div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        ${seg("kpi-member", "농가 구분", MEMBERS, member)}
+        ${seg("kpi-member", "농가 구분", d.member_options || MEMBERS, member)}
         ${seg("kpi-gender", "성별", GENDERS, gender, (g) => `${g}우`)}
         <select id="kpi-year" aria-label="기준 연도" class="rounded-lg border border-line bg-white px-3 py-1.5 text-sm min-h-[38px]">
           ${yearOptions.map((y) => `<option value="${esc(y)}" ${y === year ? "selected" : ""}>${y === "전체" ? "전체 기간" : `${y}년`}</option>`).join("")}
@@ -125,6 +126,8 @@ export async function renderKpi(el, ctx) {
       </div>
       <button type="button" id="kpi-print-btn" class="rounded-lg bg-brand text-white px-4 py-2 min-h-[40px] text-sm font-semibold">A4 보고서 인쇄 / PDF</button>
     </div>
+
+    <p class="text-xs text-muted">연도 선택은 <b>출하 성적</b>에만 적용됩니다. 활동 현황의 누적 방문, 전·후 개선 효과, 수익성의 전·후 비교는 항상 전체 기간입니다.</p>
 
     ${card(`
       <h2 class="text-base font-semibold mb-3">컨설팅 활동 현황 (투입 KPI)</h2>
@@ -156,8 +159,9 @@ export async function renderKpi(el, ctx) {
       <h2 class="text-base font-semibold mb-1">컨설팅 전·후 개선 효과 (성과 KPI)</h2>
       <p class="text-xs text-muted mb-3">각 농가의 <b>최초 방문일</b>을 기준으로 이전 출하성적과 이후 출하성적을 비교했습니다. (비교 가능 ${num(ba.comparable_farms)}호)</p>
       ${ba.comparable_farms > 0 ? `
+        ${ba.small_sample ? `<p class="text-xs rounded-lg border border-line bg-panel px-3 py-2 mb-3">참고용입니다. 비교 가능 농가 ${num(ba.comparable_farms)}호, 컨설팅 후 출하 ${num(ba.after.heads)}두로 표본이 적습니다. 한우는 약 30개월을 키우므로 방문 뒤 출하된 소는 대부분 컨설팅 전에 키운 소여서, 이 변화를 컨설팅 효과로 보기는 어렵습니다. 변화 값은 두수를 합쳐 계산하므로 농가별 변화와 방향이 다를 수 있습니다.</p>` : ""}
         ${kpiRow("grid-cols-2 lg:grid-cols-4",
-          kpiTile("개선 농가 비율", ba.improved_rate === null ? "-" : `${fmt1(ba.improved_rate)}%`, `${num(ba.improved_farms)} / ${num(ba.comparable_farms)}호 개선`, "text-pos font-semibold") +
+          kpiTile("개선 농가 비율", ba.improved_rate === null ? "-" : `${fmt1(ba.improved_rate)}%`, `${num(ba.improved_farms)} / ${num(ba.comparable_farms)}호 (농가별 1+이상 기준)`) +
           kpiTile("1+ 이상 출현율 변화", signed(ba.delta.q1plus, "%p"), `${fmt1(ba.before.q1plus)}% → ${fmt1(ba.after.q1plus)}%`, diffTone(ba.delta.q1plus, "up")) +
           kpiTile("도체중 변화", signed(ba.delta.carcass_weight, "kg"), `${fmt1(ba.before.carcass_weight)} → ${fmt1(ba.after.carcass_weight)}kg`, diffTone(ba.delta.carcass_weight, "up")) +
           kpiTile("출하월령 변화", signed(ba.delta.month_age, "개월"), `${fmt1(ba.before.month_age)} → ${fmt1(ba.after.month_age)}개월`, diffTone(ba.delta.month_age, "down"))
@@ -173,10 +177,11 @@ export async function renderKpi(el, ctx) {
 
     ${card(`
       <h2 class="text-base font-semibold mb-3">농가 수익성 · 경제적 파급효과 (수익성 KPI)</h2>
+      <p class="text-xs text-muted mb-3">단가·수취액이 기록된 ${num(ec.priced_heads)}두 기준입니다. 기록이 ${num(ec.min_priced_heads)}두 미만이면 평균을 내지 않고 "-"로 둡니다. 전·후 비교는 전 ${num(ec.before_priced_heads)}두 · 후 ${num(ec.after_priced_heads)}두 기준입니다.</p>
       ${kpiRow("grid-cols-1 md:grid-cols-3",
-        kpiTile("평균 경락단가", ec.avg_price_per_kg ? `${num(ec.avg_price_per_kg)}원/kg` : "-", `컨설팅 전·후 ${signed(ec.delta_price_per_kg, "원/kg", 0)}`, diffTone(ec.delta_price_per_kg, "up")) +
-        kpiTile("두당 평균 수취액", won(ec.avg_total_price), `컨설팅 전·후 ${signed(ec.delta_total_price_per_head, "원/두", 0)}`, diffTone(ec.delta_total_price_per_head, "up")) +
-        kpiTile("추정 총 농가 소득 증대 효과", ec.estimated_total_gain === null ? "-" : signed(ec.estimated_total_gain, "원", 0), `두당 증가액 × 컨설팅 후 ${num(ec.after_priced_heads)}두`, diffTone(ec.estimated_total_gain, "up"))
+        kpiTile("평균 경락단가", ec.avg_price_per_kg ? `${num(ec.avg_price_per_kg)}원/kg` : "-", `${num(ec.priced_heads)}두 기준 · 컨설팅 전·후 ${signed(ec.delta_price_per_kg, "원/kg", 0)}`, diffTone(ec.delta_price_per_kg, "up")) +
+        kpiTile("두당 평균 수취액", won(ec.avg_total_price), `${num(ec.priced_heads)}두 기준 · 컨설팅 전·후 ${signed(ec.delta_total_price_per_head, "원/두", 0)}`, diffTone(ec.delta_total_price_per_head, "up")) +
+        kpiTile("추정 총 농가 소득 증대 효과", ec.estimated_total_gain === null ? "-" : signed(ec.estimated_total_gain, "원", 0), ec.estimated_total_gain === null ? "전·후 단가 기록이 부족해 계산하지 않았습니다" : `두당 증가액 × 컨설팅 후 ${num(ec.after_priced_heads)}두`, diffTone(ec.estimated_total_gain, "up"))
       )}
     `)}
   </div>`;

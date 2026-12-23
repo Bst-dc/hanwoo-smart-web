@@ -1,6 +1,7 @@
 """농가 컨설팅 KPI 서비스·API 단위 시험."""
 import sqlite3
 import unittest
+from unittest import mock
 from datetime import datetime
 
 from api.services import kpi
@@ -54,7 +55,10 @@ class KpiServiceTest(unittest.TestCase):
             "(2, 'B1', '거세', '2025-08-01', 2025, 30, 460, '1+', 'B', 6, 14, 95, 19000, 8740000)"
         )
 
-        res = kpi.build(conn, member="전체", year="2025", gender="거세", now=datetime(2026, 12, 21))
+        with mock.patch.object(kpi, "MIN_PRICED_HEADS", 1):
+            res = kpi.build(conn, member="전체", year="2025", gender="거세", now=datetime(2026, 12, 21))
+        self.assertTrue(res["before_after"]["small_sample"])
+        self.assertEqual(res["member_options"], ["전체", "조합원", "비조합원"])
         # 활동
         self.assertEqual(res["activity"]["total_farms"], 2)
         self.assertEqual(res["activity"]["visited_farms"], 2)
@@ -89,6 +93,21 @@ class KpiServiceTest(unittest.TestCase):
         res_mem = kpi.build(conn, member="조합원", year="2025", gender="거세")
         self.assertEqual(res_mem["activity"]["total_farms"], 1)
         self.assertEqual(res_mem["performance"]["heads"], 4)
+
+    def test_price_average_needs_enough_priced_heads(self):
+        rows = [{"grade_quality": "1+", "grade_yield": "B", "carcass_weight": 450, "bms": 6, "ribeye": 95,
+                 "backfat": 12, "month_age": 30, "price_per_kg": 18000, "total_price": 8000000}] * 4
+        s = kpi._summarize_shipments(rows)
+        self.assertEqual(s["priced_heads"], 4)
+        self.assertIsNone(s["price_per_kg"])
+        self.assertIsNone(s["total_price"])
+        s5 = kpi._summarize_shipments(rows + [rows[0]])
+        self.assertEqual(s5["price_per_kg"], 18000)
+
+    def test_member_options_hide_empty_groups(self):
+        conn = _make_db()
+        conn.execute("INSERT INTO farms (id, farm_name, region, total_heads, member_type) VALUES (1, 'a', 'x', 1, '조합원')")
+        self.assertEqual(kpi.build(conn)["member_options"], ["전체", "조합원"])
 
 
 if __name__ == "__main__":
