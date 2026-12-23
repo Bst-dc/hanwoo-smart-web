@@ -1,7 +1,7 @@
 // 종합 현황 대시보드 — KPI 카드, 누락 농가 명단, 연도별 추이 차트·집계표, 거세우 vs 암소 비교.
 // 값은 서버(/api/dashboard)가 기존 앱과 같은 공식으로 계산해 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=f47248c250";
-import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=f47248c250";
+import { api, card, esc, num, table } from "../api.js?v=89d44bbdbc";
+import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=89d44bbdbc";
 
 
 // 요약 숫자: 칸마다 카드를 따로 두지 않고, 한 상자를 선으로 나눈 한 줄로 (시험농장 DESIGN.md 2절)
@@ -70,10 +70,11 @@ export async function renderDashboard(el, ctx) {
   if (!isCurrent()) return;           // 기다리는 사이 다른 화면으로 옮겼으면 그리지 않는다
   const k = d.kpi;
   const src = d.national_source;
-  const srcNote = src.kosis === "live" ? "전국 평균: 통계청(KOSIS) 최신값 반영"
+  const srcNote = src.kosis === "fixed" ? "전국 평균: 저장된 값 (통계연보·KOSIS 2026-12 기준, 2026 거세는 축평원 값)"
+    : src.kosis === "live" ? "전국 평균: 통계청(KOSIS) 최신값 반영"
     : src.kosis === "partial" ? "전국 평균: KOSIS 일부만 반영 (나머지는 기본값)"
     : "전국 평균: 기본값 사용 중 (KOSIS 최신값을 받지 못했습니다)";
-  const srcTone = src.kosis === "live" ? "text-muted" : "text-neg";
+  const srcTone = src.kosis === "live" || src.kosis === "fixed" ? "text-muted" : "text-neg";
 
   // 누락 농가 명단: 이름을 눌러 그 농가를 고르고 빠진 자료를 채우는 화면(goal 탭)으로 바로 간다.
   // 서버가 이름만 주고 농가 이름은 겹칠 수 있어서, 이름이 하나뿐인 농가만 누르게 하고 겹치면 글자로 둔다(엉뚱한 농가로 가지 않게).

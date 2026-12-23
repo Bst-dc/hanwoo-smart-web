@@ -183,3 +183,17 @@ class FetchAndMergeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FixedModeTest(unittest.TestCase):
+    """LIVE_KOSIS 가 꺼져 있으면 KOSIS 를 부르지 않고 저장된 값을 바로 준다(첫 화면 지연 방지)."""
+
+    def test_get_does_not_call_kosis(self):
+        from unittest import mock
+        ns._cache.update(at=0.0, stats=None, source=None)
+        with mock.patch.object(ns, "fetch_live", side_effect=AssertionError("KOSIS 호출 금지")):
+            stats, source = ns.get()
+        self.assertEqual(source["kosis"], "fixed")
+        self.assertEqual(stats["거세"]["BMS"][2026], 6.5)
+        self.assertEqual(stats["거세"]["도체중"][2025], 478.1)
+        ns._cache.update(at=0.0, stats=None, source=None)
