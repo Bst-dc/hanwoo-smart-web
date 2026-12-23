@@ -22,7 +22,6 @@ __pycache__/
 
 # Streamlit 시크릿 제외 (API 키 포함). 단 테마 설정(config.toml)은 앱 외형이라 추적한다
 .streamlit/*
-!.streamlit/config.toml
 
 # 농가 컨설팅 DB 및 백업 (민감/대용량 데이터)
 data/*.db

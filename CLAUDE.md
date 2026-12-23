@@ -40,9 +40,8 @@
 | `db_adapter.py` | psycopg2 를 sqlite3 처럼 쓰게 해 주는 층(아래 참고). 원본은 시험농장 저장소에 있다 |
 | `db_schema.py` | Postgres DDL(`PG_DDL`), SQLite DDL(`SQLITE_DDL`), 필수 표·칸 목록 |
 | `tools/` | `sync_notes.py`(한우노트 업로드), `fix_gender.py`, `fix_shipments.py` |
-| `tests/` | `test_*.py` 가 시험이다. `analyze_farms.py`·`check_schema.py`·`find_text.py`·`st_test.py`·`import_temp_survey.py` 는 일회성 스크립트라 시험이 아니다 |
+| `tests/` | `test_*.py` 가 시험이다. `analyze_farms.py`·`check_schema.py`·`import_temp_survey.py` 는 일회성 스크립트라 시험이 아니다 |
 | `docs/01_…md`–`06_…md` | 설계 문서(옛 앱 기준 내용 포함) |
-| `src/`, `github_pages/` | 옛 예비 배포본. 개발하지 않는다 |
 | 맨 위 `check_*.py`, `fix_dupes.py`, `cleanup_dupes.py`, `import_all_data.py`, `migrate_to_supabase.py`, `build_knowledge.py` | 손으로 돌리는 데이터 정리 스크립트(아래 참고) |
 
 ## 명령
