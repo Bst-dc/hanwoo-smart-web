@@ -275,6 +275,10 @@ def fetch_live(key: str) -> tuple[dict, list[str]]:
 
 # ---------- 24시간 캐시 ----------
 CACHE_SECONDS = 24 * 60 * 60
+# 사용자 결정(2026-12-23): 전국 평균은 BASELINE·YEARBOOK·MANUAL 에 저장된 값만 쓴다(KOSIS 를 부르지 않는다).
+# 배포 직후·24시간마다 KOSIS 를 받느라 첫 화면이 5~7초 걸렸다. 새 값은 BASELINE 에 손으로 넣는다.
+# True 로 바꾸면 예전처럼 KOSIS 월별 자료를 받아 BASELINE 과 합친다.
+LIVE_KOSIS = False
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "stats": None, "source": None}
 
@@ -285,8 +289,10 @@ def get() -> tuple[dict, dict]:
     with _lock:
         if _cache["stats"] is not None and now - _cache["at"] < CACHE_SECONDS:
             return _cache["stats"], _cache["source"]
-        key = config.secret("KOSIS_API_KEY")
-        if not key:
+        key = config.secret("KOSIS_API_KEY") if LIVE_KOSIS else None
+        if not LIVE_KOSIS:
+            stats, source = merge(BASELINE, None), {"kosis": "fixed", "problems": []}
+        elif not key:
             log.warning("KOSIS_API_KEY 가 없어 전국 평균은 기본값만 씁니다.")
             stats, source = merge(BASELINE, None), {"kosis": "baseline", "problems": ["KOSIS_API_KEY 없음"]}
         else:

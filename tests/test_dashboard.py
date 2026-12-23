@@ -58,7 +58,7 @@ class NationalStatsTest(unittest.TestCase):
     def test_get_without_key_uses_baseline_and_says_so(self):
         national_stats._cache.update(at=0.0, stats=None, source=None)
         stats, source = national_stats.get()
-        self.assertEqual(source["kosis"], "baseline")
+        self.assertEqual(source["kosis"], "fixed")
         self.assertEqual(stats["거세"]["BMS"][2026], 6.5)          # 2026 확인값(MANUAL)
         self.assertEqual(stats["암"]["도체중"][2025], 377.3)
 
@@ -141,7 +141,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(set(c["수"]["national"].values()), {None})            # 수소는 전국 통계 없음
 
     def test_source_is_reported(self):
-        self.assertEqual(self.d["national_source"]["kosis"], "baseline")
+        self.assertEqual(self.d["national_source"]["kosis"], "fixed")
 
 
 
