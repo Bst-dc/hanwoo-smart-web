@@ -1,6 +1,6 @@
 // 농가 컨설팅 KPI 보고서 A4 인쇄 · HTML 내려받기.
 // 이미 불러온 /api/kpi 응답(d)으로 A4 2쪽 분량의 독립 HTML 보고서를 만들어 새 탭에서 연다.
-import { esc, num } from "./api.js?v=89d44bbdbc";
+import { esc, num } from "./api.js?v=d9bc3a8825";
 
 const fmt1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
 const won = (v) => (v === null || v === undefined ? "-" : `${Math.round(Number(v)).toLocaleString("ko-KR")}원`);
@@ -180,6 +180,7 @@ export function buildKpiReportHtml(d) {
 
   <div class="page2">
     <h2>3. 컨설팅 전·후 개선 효과 (성과 KPI) <small>최초 방문일 기준 전·후 출하 비교 가능 ${num(ba.comparable_farms)}호 (전 ${num(ba.before.heads)}두 → 후 ${num(ba.after.heads)}두)</small></h2>
+    ${ba.small_sample && ba.comparable_farms > 0 ? `<div class="empty">참고용: 비교 가능 ${num(ba.comparable_farms)}호·컨설팅 후 ${num(ba.after.heads)}두로 표본이 적고, 방문 뒤 출하된 소는 대부분 컨설팅 전에 키운 소입니다.</div>` : ""}
     ${ba.comparable_farms > 0 ? `
     <table>
       <colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup>
@@ -187,7 +188,7 @@ export function buildKpiReportHtml(d) {
       <tbody>${baRows}</tbody>
     </table>` : `<div class="empty">최초 방문일 기준 전·후 출하성적이 모두 등록된 비교 대상 농가가 아직 없습니다.</div>`}
 
-    <h2>4. 농가 수익성 · 경제적 파급효과 <small>단가·수취액 기록 ${num(ec.priced_heads)}두 기준</small></h2>
+    <h2>4. 농가 수익성 · 경제적 파급효과 <small>단가·수취액 기록 ${num(ec.priced_heads)}두 기준 (${num(ec.min_priced_heads)}두 미만이면 평균 생략)</small></h2>
     <div class="econ-grid">
       <div class="econ-card">
         <div class="k">평균 경락단가 (${esc(periodLabel)})</div>
