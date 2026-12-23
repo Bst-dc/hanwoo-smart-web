@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=d9bc3a8825";
+import { esc } from "./api.js?v=ba4a635550";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -121,9 +121,13 @@ function strip(s, label, integer, nats) {
     const others = nlist.filter((_, j) => j !== i).map((o) => x(o.value));
     const nearest = others.length ? others.reduce((a, b) => (Math.abs(b - nx) < Math.abs(a - nx) ? b : a)) : null;
     const near = nearest !== null && Math.abs(nearest - nx) < 90;
-    const anchor = near ? (nx < nearest ? "end" : "start") : "middle", tx = near ? (nx < nearest ? nx - 4 : nx + 4) : nx;
-    g += `<line x1="${nx}" y1="22" x2="${nx}" y2="92" stroke="#6b7280" stroke-width="2" stroke-dasharray="${i ? "2 3" : "5 4"}"/>`
-      + `<text x="${tx}" y="${ly}" font-size="11" fill="#4b5563" text-anchor="${anchor}">${tag} ${f1(n.value)}</text>`;
+    const dir = nearest === null ? 0 : nx < nearest ? -1 : nx > nearest ? 1 : (i % 2 ? 1 : -1);   // 값이 같으면 번갈아 양쪽으로
+    const anchor = near ? (dir < 0 ? "end" : "start") : "middle", tx = near ? nx + dir * 4 : nx;
+    // 선 색 = 그 해 개체 점 색(범례의 연도 색과 같다). 선 끝 점과 아래 글자도 같은 색이라 어느 선이 몇 년도인지 색으로 이어진다.
+    const col = (n.year && color(n.year)) || "#6b7280";
+    g += `<line x1="${nx}" y1="22" x2="${nx}" y2="92" stroke="${col}" stroke-width="2.5" stroke-dasharray="${i ? "3 3" : "6 4"}"/>`
+      + `<circle cx="${nx}" cy="22" r="4" fill="${col}"/>`
+      + `<text x="${tx}" y="${ly}" font-size="11" font-weight="600" fill="${col}" text-anchor="${anchor}">● ${tag} ${f1(n.value)}</text>`;
   });
   g += `<line x1="${mx}" y1="22" x2="${mx}" y2="92" stroke="#111827" stroke-width="2"/><text x="${mx}" y="15" font-size="11" font-weight="700" fill="#111827" text-anchor="middle">농가 ${f1(s.avg)}</text>`;
   const H = Math.max(142, 130 + nlist.length * 14);
@@ -153,7 +157,7 @@ export function spreadHtml(sp) {
   return `<div class="ins">
     <div class="legend"><span>개체(연도별)</span>${[...new Set(sp.weight.years || [])].sort().map((y) => `<span><i class="sw" style="background:${yearColor(sp.weight.years)(y)};border-radius:50%"></i>${y}년</span>`).join("")}
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#111827" stroke-width="2"/></svg>농가 평균</span>
-      <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#6b7280" stroke-width="2" stroke-dasharray="5 4"/></svg>전국 평균</span></div>
+      <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#6b7280" stroke-width="2.5" stroke-dasharray="6 4"/></svg>연도별 전국 평균 (점선 색 = 연도)</span></div>
     ${sp.bms ? `<h4>근내지방도 <small>(BMS · ${sp.bms.values.length}두)</small></h4>${strip(sp.bms, "근내지방도", true, yearNats(sp, "bms"))}` : ""}
     <h4>도체중 <small>(kg · ${sp.n}두)</small></h4>${strip(sp.weight, "도체중", false, yearNats(sp, "weight"))}
     <table style="margin-top:8px"><thead><tr><th scope="col">연도</th><th scope="col">두수</th><th scope="col">BMS 농가</th><th scope="col">BMS 전국</th><th scope="col">도체중 농가 (kg)</th><th scope="col">도체중 전국 (kg)</th><th scope="col">도체중 편차</th></tr></thead>

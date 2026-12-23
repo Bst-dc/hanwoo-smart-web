@@ -1,7 +1,7 @@
 // 농가 컨설팅 KPI 보고서 화면 — 투입(활동) · 출하성적(전국비교) · 전/후 개선효과 · 농가 수익성 + A4 PDF 인쇄.
-import { api, card, esc, num, table } from "../api.js?v=d9bc3a8825";
-import { destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=d9bc3a8825";
-import { openKpiReportPrint } from "../print_kpi.js?v=d9bc3a8825";
+import { api, card, esc, num, table } from "../api.js?v=ba4a635550";
+import { destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=ba4a635550";
+import { openKpiReportPrint } from "../print_kpi.js?v=ba4a635550";
 
 const MEMBERS = ["전체", "조합원", "비조합원"];
 const GENDERS = ["거세", "암"];

@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=d9bc3a8825";
-import { keep, lineChart } from "../charts.js?v=d9bc3a8825";
-import { renderInput } from "./shipment_input.js?v=d9bc3a8825";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=d9bc3a8825";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=d9bc3a8825";
+import { api, card, esc, num, table } from "../api.js?v=ba4a635550";
+import { keep, lineChart } from "../charts.js?v=ba4a635550";
+import { renderInput } from "./shipment_input.js?v=ba4a635550";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=ba4a635550";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=ba4a635550";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
@@ -151,8 +151,8 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
     const jumps = [["sh-sec-summary", "요약", ins?.summary], ["sh-sec-compare", "전국 비교", 1], ["sh-sec-trend", "추이", 1],
       ["sh-sec-grades", "등급 분포", grades], ["sh-sec-yield", "육량 원인", yieldCause], ["sh-sec-spread", "개체별 편차", spread],
       ["sh-sec-loss", "놓친 돈", d.loss?.has_data], ["sh-records-title", "개체별 성적표", 1]].filter((j) => j[2]);
-    const fold = (id, title, inner) => `<details id="${id}" class="mt-6 rounded-2xl bg-white border border-line p-4 scroll-mt-4">
-        <summary class="cursor-pointer"><h3 class="inline text-base font-bold">${title}</h3> <span class="text-sm font-normal text-muted">(${scope})<span class="fold-hint"> · 눌러서 펼치기</span></span></summary>
+    const fold = (id, title, inner, sc = scope) => `<details id="${id}" class="mt-6 rounded-2xl bg-white border border-line p-4 scroll-mt-4">
+        <summary class="cursor-pointer"><h3 class="inline text-base font-bold">${title}</h3> <span class="text-sm font-normal text-muted">(${sc})<span class="fold-hint"> · 눌러서 펼치기</span></span></summary>
         <div class="mt-3">${inner}</div></details>`;
     body = `
       <nav class="flex gap-2 mt-4 text-sm overflow-x-auto sm:flex-wrap sm:overflow-visible" style="scrollbar-width:none" aria-label="구역 바로가기">${jumps.map(([id, label]) =>
@@ -197,7 +197,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
       </details>
       ${grades ? `<h3 id="sh-sec-grades" class="text-base font-bold mt-6 mb-1 scroll-mt-4">등급 분포 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(grades)}` : ""}
       ${yieldCause ? fold("sh-sec-yield", "육량등급 원인", yieldCause) : ""}
-      ${spread ? fold("sh-sec-spread", "개체별 편차", spread) : ""}
+      ${spread ? fold("sh-sec-spread", "개체별 편차", spread, yrs.length > 1 ? scope.replace(`전국은 ${natLabel}`, "전국은 연도별 선") : scope) : ""}
       <div id="sh-sec-loss" class="scroll-mt-4">${lossSection(d.loss)}</div>`;
   }
 
