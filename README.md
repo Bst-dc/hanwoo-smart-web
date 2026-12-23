@@ -21,54 +21,41 @@
 ```
 한우_스마트컨설팅_웹시스템/
 ├── 📄 README.md                    # 플랫폼 전체 개요 및 사용 가이드
-├── 📄 100프로_무료배포_가이드.md      # Streamlit Cloud / GitHub Pages 무료 배포 매뉴얼
-├── ⭐ streamlit_app.py              # [메인 앱] Streamlit Cloud에 배포 중인 운영 서비스 전체
-├── ⚙️ requirements.txt              # streamlit_app.py 실행에 필요한 파이썬 패키지 목록
-├── 📁 .streamlit/                   # Streamlit 테마·서버 설정(config.toml) 및 API 키(secrets.toml, gitignore 처리)
+├── 📁 api/                         # [운영 앱] FastAPI 서버 (라우터·서비스·전국 평균 national_stats.py)
+├── 📁 web/                         # [운영 앱] 화면 (빌드 없는 vanilla JS)
 ├── 📁 data/
-│   └── consulting.db               # 로컬용 SQLite DB (저장소엔 올리지 않음 — 운영 DB는 Turso, 백업은 비공개 데이터 저장소)
-├── 📁 docs/                         # [상세 설계 문서 6종]
+│   └── consulting.db               # 로컬용 SQLite DB (저장소엔 올리지 않음 — 운영 DB는 Supabase, 백업은 비공개 데이터 저장소)
+├── 📁 docs/                         # [상세 설계 문서 6종, 옛 앱 기준 내용 포함]
 │   ├── 01_시스템_개요_및_통합아키텍처_설계서.md
 │   ├── 02_데이터베이스_및_누적DB_설계서.md
 │   ├── 03_이력제_출하성적추출_및_전국비교_설계서.md
 │   ├── 04_모바일_현장정보수집_UIUX_설계서.md
 │   ├── 05_Claude_AI_분석엔진_및_프롬프트_설계서.md
 │   └── 06_누적통계_대시보드_및_평균성적분석_설계서.md
-├── 📁 github_pages/                 # [대안 배포] 서버 없이 동작하는 정적 웹 버전
-│   ├── index.html / style.css / app.js   # LocalStorage 기반 경량 현장조사 입력 도구
-├── 📁 src/                          # [레거시] 로컬 PC 실행용 자체 REST API 서버 + SPA 프론트엔드
-│   ├── backend/                    # Python HTTP 서버 (app.py, database.py, ekape_api.py, kosis_api.py, claude_service.py)
-│   └── frontend/                   # index.html, css/style.css, js/app.js
-├── ⚙️ run_app.bat                   # [레거시] src/backend 로컬 실행 + Cloudflare 터널로 외부 접속 지원
+├── 📁 tests/                        # 시험 (legacy_snapshot/ 은 옛 앱 규칙 비교 시험 전용)
 ├── 🔧 import_all_data.py            # 엑셀(출하성적/현장조사 백업) → SQLite 일괄 적재 스크립트
 ├── 🔧 check_data.py                 # 엑셀 원본 데이터 컬럼/샘플 확인용 점검 스크립트
 └── 🔑 api_key.txt                   # (gitignore 처리) 로컬 실행용 Claude API 키 보관 파일
 ```
 
-> ⭐ 현재 실제 운영·개발이 이루어지는 곳은 **`streamlit_app.py`** 하나입니다. `src/`(로컬 서버) 와 `github_pages/`(정적 페이지)는 각각 "인터넷 없이 자체 서버로 운영" / "서버 없이 브라우저에만 저장" 같은 특수한 상황을 위한 대안 배포판입니다.
+> 옛 예비 배포본(`src/` 로컬 서버, `github_pages/` 정적 페이지)과 Streamlit 무료 배포 가이드는 2026-12-23 에 지웠다. 필요하면 git 이력(태그 `legacy-streamlit` 포함)에서 찾는다.
 
 ---
 
 ## 🚀 실행 방법
 
-### 방법 1: Streamlit Cloud 운영 서비스 접속 (권장)
-별도 설치 없이 바로 사용하려면 위의 배포 주소로 접속하면 됩니다. PC, 스마트폰, 태블릿 어디서든 24시간 무료로 이용 가능합니다.
+### 운영 서비스 접속
+위의 배포 주소(https://consulting.bst84.win/)로 접속합니다. PC, 스마트폰, 태블릿 어디서든 쓸 수 있습니다.
 
-### 방법 2: 로컬에서 Streamlit 앱 직접 실행
+### 로컬 실행
 ```bash
-pip install -r requirements.txt
-streamlit run streamlit_app.py
+pip install -r api/requirements.txt
+uvicorn api.main:app --reload
 ```
-Claude API 키는 `.streamlit/secrets.toml`에 다음과 같이 등록합니다.
+`DATABASE_URL` 이 없으면 로컬 `data/consulting.db` 를 씁니다. 비밀값(Claude API 키 등)은 `.streamlit/secrets.toml`(gitignore 됨)에 둡니다.
 ```toml
 ANTHROPIC_API_KEY = "sk-ant-api03-본인의_클로드_API키"
 ```
-
-### 방법 3(레거시): `run_app.bat` 더블클릭 — 자체 서버 + 외부 접속 터널
-1. `run_app.bat`을 더블클릭하면 `src/backend/app.py`가 로컬 8080 포트에서 실행되고 PC 브라우저(`http://localhost:8080`)가 자동으로 열립니다.
-2. 콘솔에 표시되는 `https://xxxx.trycloudflare.com` 주소로 외부 스마트폰(LTE/5G)에서도 접속할 수 있습니다.
-
-배포 방법에 대한 더 자세한 단계별 가이드는 [`100프로_무료배포_가이드.md`](100프로_무료배포_가이드.md)를 참고하세요.
 
 ---
 

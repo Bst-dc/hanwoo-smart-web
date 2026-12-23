@@ -199,15 +199,7 @@ def _bind(sql):
 
 # ========== 연결 설정 ==========
 def database_url():
-    url = os.environ.get("DATABASE_URL")
-    if url:
-        return url
-    try:
-        import streamlit as st
-
-        return st.secrets.get("DATABASE_URL")
-    except Exception:
-        return None
+    return os.environ.get("DATABASE_URL") or None
 
 
 def enabled():
@@ -258,7 +250,7 @@ class _Pool:
                 return raw, schema
         url = database_url()
         if not url:
-            raise OperationalError("DATABASE_URL 이 설정되지 않았습니다 (.streamlit/secrets.toml 또는 Streamlit Cloud Secrets).")
+            raise OperationalError("DATABASE_URL 이 설정되지 않았습니다 (환경변수).")
         try:
             raw = psycopg2.connect(url, connect_timeout=15, application_name="hanwoo-consulting",
                                    keepalives=1, keepalives_idle=30)
