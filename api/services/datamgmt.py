@@ -47,8 +47,17 @@ def frame(conn, kind: str, farm_id: int | None) -> pd.DataFrame:
 CSV_NAMES = {"farms": "농가목록_DB.csv", "shipments": "출하성적_전체_DB.csv", "visits": "현장방문이력_전체_DB.csv"}
 
 
+def _csv_safe(v):
+    """엑셀이 =, +, -, @ 로 시작하는 글자를 수식으로 실행하지 못하게 앞에 작은따옴표를 붙인다(수식 인젝션 방지)."""
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
 def csv_bytes(conn, kind: str, farm_id: int | None) -> bytes:
-    return frame(conn, kind, farm_id).to_csv(index=False).encode("utf-8-sig")
+    df = frame(conn, kind, farm_id)
+    for c in df.columns:
+        if df[c].dtype == object:
+            df[c] = df[c].map(_csv_safe)
+    return df.to_csv(index=False).encode("utf-8-sig")
 
 
 def _jsonable(v):

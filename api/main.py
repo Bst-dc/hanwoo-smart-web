@@ -22,6 +22,8 @@ from .routers import dashboard, data, farms, kpi, reports, shipment_input, shipm
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("consulting.api")
 
+auth.check_startup(db.using_supabase())
+
 # 운영에서는 /docs·/openapi.json 을 닫는다. 개발할 때만 ENABLE_API_DOCS=1.
 _docs = config.secret("ENABLE_API_DOCS") == "1"
 app = FastAPI(title="한우 스마트 컨설팅 API", version="0.1.0",
@@ -35,7 +37,7 @@ app.add_middleware(
     session_cookie="consulting_session",
     max_age=60 * 60 * 24 * 14,           # 2주
     same_site="lax",
-    https_only=config.secret("COOKIE_SECURE", "0") == "1",
+    https_only=config.secret("COOKIE_SECURE", "1" if db.using_supabase() else "0") == "1",   # 운영 기본은 보안 쿠키
 )
 app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(

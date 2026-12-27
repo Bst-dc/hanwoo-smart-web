@@ -8,6 +8,7 @@
 import html
 import json
 import logging
+import re
 import threading
 import time
 import urllib.parse
@@ -313,9 +314,22 @@ def get_report(conn, report_id: int) -> dict | None:
     return {"id": r[0], "mode": r[1], "created_at": r[2], "markdown": r[3], "farm_id": r[4], "visit_number": r[5], "farm": r[6]}
 
 
+_URL_ATTR = re.compile(r'\b(href|src)="([^"]*)"')
+_SAFE_URL = ("http://", "https://", "mailto:", "#")
+
+
+def _safe_urls(page: str) -> str:
+    """링크·이미지 주소는 http(s)·mailto·# 만 허용한다. javascript: 나 data: 는 '#' 으로 바꾼다."""
+    def fix(m):
+        raw = html.unescape(m.group(2))
+        raw = "".join(ch for ch in raw if ch.isprintable() and not ch.isspace()).lower()
+        return m.group(0) if raw.startswith(_SAFE_URL) else f'{m.group(1)}="#"'
+    return _URL_ATTR.sub(fix, page)
+
+
 def to_html(text: str) -> str:
-    """마크다운 → HTML. 리포트 안의 HTML 태그는 글자로 보여 준다 (화면에 끼워 넣어도 안전하게)."""
-    return md_lib.markdown(text.replace("&", "&amp;").replace("<", "&lt;"), extensions=["tables", "nl2br", "fenced_code"])
+    """마크다운 → HTML. 리포트 안의 HTML 태그는 글자로 보여 주고, 위험한 링크 주소(javascript: 등)는 막는다."""
+    return _safe_urls(md_lib.markdown(text.replace("&", "&amp;").replace("<", "&lt;"), extensions=["tables", "nl2br", "fenced_code"]))
 
 
 def html_document(farm: str, text: str, mode: str) -> str:

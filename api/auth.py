@@ -1,6 +1,6 @@
 """접속 권한 — 기존 앱 require_password() 를 쿠키 세션으로 옮긴 것. 역할 구분 없이 비밀번호 하나(APP_PASSWORD).
 
-APP_PASSWORD 가 없으면(로컬) 로그인 없이 들어간다. 같은 접속 주소에서 5번 틀리면 15분 동안 로그인을 받지 않는다.
+APP_PASSWORD 가 없으면 로컬(SQLite)에서만 로그인 없이 들어간다. 운영(Supabase)에서 없으면 서버가 뜨지 않는다(check_startup). 같은 접속 주소에서 5번 틀리면 15분 동안 로그인을 받지 않는다.
 """
 import hashlib
 import hmac
@@ -21,8 +21,16 @@ def session_secret() -> str:
         return explicit
     pw = config.app_password()
     if pw:
-        return hmac.new(b"hanwoo-consulting-session", pw.encode("utf-8"), hashlib.sha256).hexdigest()
+        # 쿠키 서명값에서 비밀번호를 거꾸로 맞춰 보는 공격이 느리도록 scrypt 로 키를 만든다(서버를 켤 때 한 번)
+        return hashlib.scrypt(pw.encode("utf-8"), salt=b"hanwoo-consulting-session", n=2**14, r=8, p=1, dklen=32).hex()
     return secrets.token_hex(32)
+
+
+def check_startup(using_supabase: bool) -> None:
+    """운영(Supabase)인데 접속 비밀번호가 없으면 서버를 띄우지 않는다.
+    설정 파일 마운트가 빠졌을 때 조합원 개인정보가 든 DB 가 인터넷에 그대로 열리는 것을 막는다(fail-closed)."""
+    if using_supabase and config.app_password() is None:
+        raise RuntimeError("APP_PASSWORD 가 없어 시작하지 않습니다. 운영(Supabase)에서는 접속 비밀번호가 필수입니다.")
 
 
 def is_logged_in(request: Request) -> bool:
@@ -71,7 +79,8 @@ def note_login_failure(key: str) -> int:
     """실패를 기록하고 남은 시도 횟수를 돌려준다 (0 이면 방금 잠겼다)."""
     now = time.monotonic()
     with _fails_lock:
-        for k in [k for k, v in _fails.items() if v[1] == 0 and now - v[2] > LOCK_SECONDS]:
+        # 오래된 기록 정리: 잠기지 않은 채 쉰 주소, 잠금이 풀린 지 한참 지난 주소(다시 접속하지 않아도 쌓이지 않게)
+        for k in [k for k, v in _fails.items() if (v[1] == 0 and now - v[2] > LOCK_SECONDS) or (v[1] > 0 and now > v[1] + LOCK_SECONDS)]:
             _fails.pop(k, None)
         rec = _fails.setdefault(key, [0, 0.0, now])
         rec[0] += 1
