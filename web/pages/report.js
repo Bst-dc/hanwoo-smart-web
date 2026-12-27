@@ -1,6 +1,6 @@
 // 3단계 · AI 리포트 — 만들기(서버 백그라운드 작업, 진행 상황을 몇 초마다 받아 옴)·저장된 리포트 보기·내려받기.
 // 휴대폰 화면이 꺼지거나 다른 메뉴로 가도 서버에서 끝까지 만들어 저장한다. 다시 들어오면 진행 중인 작업에 다시 붙는다.
-import { api, card, esc, flash, num } from "../api.js?v=ba4a635550";
+import { api, card, esc, flash, num } from "../api.js?v=1c16951183";
 
 const POLL_MS = 2500;
 const btn = "rounded-xl px-4 py-3 min-h-[48px] text-sm font-semibold disabled:opacity-50";
@@ -154,6 +154,18 @@ function follow(el, jobId, ctx) {
       const b = j.backup;
       flash(`<div class="rounded-xl border border-brand-line bg-brand-tint p-3 mb-3 text-sm">${esc(j.farm)} ${j.mode} 리포트를 만들었습니다. ${esc(j.saved_note || "")}
         ${b ? `<div class="text-xs ${b.ok === false ? "text-neg" : "text-muted"} mt-1">${esc(b.message)}</div>` : ""}</div>`);
+      if (!j.report_id) {                                    // 방문 기록이 없어 저장 안 됨: 화면을 다시 그리면 본문이 사라지므로 그대로 두고 내려받기를 준다
+        box.insertAdjacentHTML("beforeend", `<button id="rp-save-md" class="${btn} w-full mt-3 border border-line bg-white">저장되지 않은 리포트 내려받기 (.md)</button>`);
+        box.querySelector("#rp-save-md").addEventListener("click", () => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+          a.download = `${j.farm}_${j.mode}_리포트.md`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        });
+        window.scrollTo(0, 0);
+        return;
+      }
       st.openId = j.report_id;
       await renderReport(el, ctx);
       window.scrollTo(0, 0);

@@ -1,7 +1,7 @@
 // 종합 현황 대시보드 — KPI 카드, 누락 농가 명단, 연도별 추이 차트·집계표, 거세우 vs 암소 비교.
 // 값은 서버(/api/dashboard)가 기존 앱과 같은 공식으로 계산해 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=ba4a635550";
-import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=ba4a635550";
+import { api, card, esc, num, table } from "../api.js?v=1c16951183";
+import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=1c16951183";
 
 
 // 요약 숫자: 칸마다 카드를 따로 두지 않고, 한 상자를 선으로 나눈 한 줄로 (시험농장 DESIGN.md 2절)
@@ -15,6 +15,7 @@ const kpiRow = (cols, cells) => `<div class="kpi-tiles grid ${cols} gap-px bg-li
 
 // 1+이상 출현율 카드: 전국(작년) 대비 격차를 색으로 보여 준다 (+는 초록, -는 빨강)
 function onePlusCard(label, o) {
+  if (o.value === null || o.value === undefined) return kpi(label, "-", "출하 자료 없음");
   if (o.national === null) return kpi(label, `${fmt1(o.value)}%`);
   const tone = o.delta >= 0 ? "text-pos" : "text-neg";
   const sign = o.delta > 0 ? "+" : "";

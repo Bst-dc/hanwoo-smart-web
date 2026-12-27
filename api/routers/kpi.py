@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from ..auth import require_login
 from ..db import get_conn
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api", tags=["KPI"], dependencies=[Depends(require_lo
 @router.get("/kpi")
 def get_kpi(
     member: Literal["전체", "조합원", "비조합원"] = "전체",
-    year: str = "전체",
+    year: str = Query("전체", pattern=r"^(전체|\d{4})$"),
     gender: Literal["거세", "암"] = "거세",
     conn=Depends(get_conn),
 ):

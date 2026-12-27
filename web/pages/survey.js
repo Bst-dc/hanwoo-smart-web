@@ -1,8 +1,8 @@
 // 2단계 · 현장방문조사 — 방문 목록, 조사표 새로 쓰기·고치기.
 // 양식(항목·선택지·기본값)은 서버(/api/surveys/form)가 기존 앱과 같게 준다. 여기서는 그리고 값을 모으기만 한다.
 // 선택 항목은 '선택 안 함(null)'으로 둘 수 있고, 그대로 저장하면 서버가 원래 값을 지킨다.
-import { api, card, esc, flash, num, toast } from "../api.js?v=ba4a635550";
-import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=ba4a635550";
+import { api, card, esc, flash, num, toast } from "../api.js?v=1c16951183";
+import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=1c16951183";
 
 const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false };
 let FORM = null;                                    // 양식은 한 번만 받는다
@@ -157,6 +157,9 @@ function weatherHistoryHtml(region) {
     <p class="text-xs text-muted mt-1.5">참고용 표입니다. 지역을 고르면 값이 자동으로 바뀝니다.${src ? ` 출처: ${esc(src)}.` : ""}</p>`;
 }
 
+// 날씨 자료가 없는 지역('기타' 등)은 자동으로 채울 값이 없으므로 입력칸을 열어 직접 적게 한다
+const wxManual = (region) => !!region && !FORM.weather[region];
+
 // ---------------------------------------------------------------- 조사표
 function formView(farm) {
   const title = st.meta ? `${st.meta.visit_number}차 방문조사 고치기` : "새 방문조사 작성";
@@ -173,7 +176,7 @@ function formView(farm) {
         <details class="rounded-2xl bg-white border border-line p-4" ${s.open ? "open" : ""}>
           <summary class="cursor-pointer font-semibold">${esc(s.title)}</summary>
           ${i === 1 ? `<p class="text-xs text-muted mt-2">지역을 고르면 그 지역의 날씨가 자동으로 기록됩니다 (저장 값은 ${FORM.weather_year}년 기준, AI 리포트에는 최근 3년 값이 쓰임).</p>` : ""}
-          <div class="mt-3 grid gap-4 ${i === 1 ? "hidden " : ""}${s.fields.some((f) => f.kind === "feed" || f.kind === "textarea") ? "" : "sm:grid-cols-2 lg:grid-cols-3"}">${s.fields.map((f) => field(f, st.values[f.key])).join("")}</div>
+          <div ${i === 1 ? 'id="wx-inputs"' : ""} class="mt-3 grid gap-4 ${i === 1 && !wxManual(st.values.region) ? "hidden " : ""}${s.fields.some((f) => f.kind === "feed" || f.kind === "textarea") ? "" : "sm:grid-cols-2 lg:grid-cols-3"}">${s.fields.map((f) => field(f, st.values[f.key])).join("")}</div>
           ${i === 1 ? `<div class="mt-4"><div class="text-sm font-medium mb-1.5">최근 3년 비교</div><div id="wx-history">${weatherHistoryHtml(st.values.region)}</div></div>` : ""}
         </details>`).join("")}
       <div class="savebar z-10 rounded-2xl bg-white/95 border border-line p-3 shadow-lg">
@@ -223,6 +226,7 @@ function bindForm(el, farm, rerender) {
         const box = form.querySelector(`[data-key="${k}"]`);
         if (box) box.value = wd[wk] ?? 0;
       });
+      form.querySelector("#wx-inputs")?.classList.toggle("hidden", !wxManual(e.target.value));
       const hist = form.querySelector("#wx-history");
       if (hist) hist.innerHTML = weatherHistoryHtml(e.target.value);
     }

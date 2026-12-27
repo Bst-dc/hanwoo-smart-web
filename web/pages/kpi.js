@@ -1,10 +1,11 @@
 // 농가 컨설팅 KPI 보고서 화면 — 투입(활동) · 출하성적(전국비교) · 전/후 개선효과 · 농가 수익성 + A4 PDF 인쇄.
-import { api, card, esc, num, table } from "../api.js?v=ba4a635550";
-import { destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=ba4a635550";
-import { openKpiReportPrint } from "../print_kpi.js?v=ba4a635550";
+import { api, card, esc, num, table } from "../api.js?v=1c16951183";
+import { destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=1c16951183";
+import { openKpiReportPrint } from "../print_kpi.js?v=1c16951183";
 
 const MEMBERS = ["전체", "조합원", "비조합원"];
 const GENDERS = ["거세", "암"];
+const genderName = (g) => (g === "암" ? "암소" : "거세우");
 
 let member = "전체";
 let year = "전체";
@@ -101,9 +102,17 @@ export async function renderKpi(el, ctx) {
   const { isCurrent = () => true, onPickFarm } = ctx;
   el.innerHTML = '<p class="text-muted text-sm py-8 text-center">컨설팅 KPI 보고서를 집계하는 중…</p>';
 
-  const qs = new URLSearchParams({ member, year, gender }).toString();
-  const d = await api(`/api/kpi?${qs}`);
+  const load = () => api(`/api/kpi?${new URLSearchParams({ member, year, gender })}`);
+  let d = await load();
   if (!isCurrent()) return;
+  // 성별·구분을 바꾼 뒤 고른 연도나 구분이 새 목록에 없으면 값을 보정하고 다시 조회한다(안 그러면 드롭다운과 화면 내용이 어긋난다)
+  const fixedMember = d.member_options && !d.member_options.includes(member) ? "전체" : member;
+  const fixedYear = ["전체", ...d.available_years.map(String)].includes(year) ? year : "전체";
+  if (fixedMember !== member || fixedYear !== year) {
+    member = fixedMember; year = fixedYear;
+    d = await load();
+    if (!isCurrent()) return;
+  }
 
   const { activity: a, performance: p, before_after: ba, economics: ec } = d;
   const q1plus = p.metrics.find((m) => m.key === "q1plus");
@@ -111,15 +120,13 @@ export async function renderKpi(el, ctx) {
   const weight = p.metrics.find((m) => m.key === "carcass_weight");
   const age = p.metrics.find((m) => m.key === "month_age");
 
-  if (d.member_options && !d.member_options.includes(member)) member = "전체";
   const yearOptions = ["전체", ...d.available_years.map(String)];
-  if (!yearOptions.includes(year)) year = "전체";
 
   el.innerHTML = `<div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         ${seg("kpi-member", "농가 구분", d.member_options || MEMBERS, member)}
-        ${seg("kpi-gender", "성별", GENDERS, gender, (g) => `${g}우`)}
+        ${seg("kpi-gender", "성별", GENDERS, gender, genderName)}
         <select id="kpi-year" aria-label="기준 연도" class="rounded-lg border border-line bg-white px-3 py-1.5 text-sm min-h-[38px]">
           ${yearOptions.map((y) => `<option value="${esc(y)}" ${y === year ? "selected" : ""}>${y === "전체" ? "전체 기간" : `${y}년`}</option>`).join("")}
         </select>
@@ -127,7 +134,7 @@ export async function renderKpi(el, ctx) {
       <button type="button" id="kpi-print-btn" class="rounded-lg bg-brand text-white px-4 py-2 min-h-[40px] text-sm font-semibold">A4 보고서 인쇄 / PDF</button>
     </div>
 
-    <p class="text-xs text-muted">연도 선택은 <b>출하 성적</b>에만 적용됩니다. 활동 현황의 누적 방문, 전·후 개선 효과, 수익성의 전·후 비교는 항상 전체 기간입니다.</p>
+    <p class="text-xs text-muted">연도 선택은 <b>출하 성적</b>, <b>컨설팅 방문 건수</b>, <b>AI 리포트 수</b>에 적용됩니다. 지속관리율, 전·후 개선 효과, 수익성의 전·후 비교는 항상 전체 기간입니다.</p>
 
     ${card(`
       <h2 class="text-base font-semibold mb-3">컨설팅 활동 현황 (투입 KPI)</h2>
@@ -140,7 +147,7 @@ export async function renderKpi(el, ctx) {
     `)}
 
     ${card(`
-      <h2 class="text-base font-semibold mb-3">출하 성적 & 전국 평균 비교 (품질·생산성 KPI · ${esc(gender)}우 ${num(p.heads)}두)</h2>
+      <h2 class="text-base font-semibold mb-3">출하 성적 & 전국 평균 비교 (품질·생산성 KPI · ${esc(genderName(gender))} ${num(p.heads)}두)</h2>
       ${kpiRow("grid-cols-2 lg:grid-cols-4",
         kpiTile("1+ 이상 출현율", q1plus?.farm === null ? "-" : `${fmt1(q1plus.farm)}%`, `전국 대비 ${signed(q1plus?.diff, "%p")}`, diffTone(q1plus?.diff, "up")) +
         kpiTile("1++ 출현율", q1pp?.farm === null ? "-" : `${fmt1(q1pp.farm)}%`, `전국 대비 ${signed(q1pp?.diff, "%p")}`, diffTone(q1pp?.diff, "up")) +

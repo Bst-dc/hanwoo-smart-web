@@ -184,7 +184,10 @@ class EmptyDbTest(unittest.TestCase):
         conn.executescript(db_schema.SQLITE_DDL)
         d = dashboard.build(conn, NOW)
         self.assertEqual((d["kpi"]["farms"], d["kpi"]["shipments"]), (0, 0))
-        self.assertEqual(d["kpi"]["steer_1plus"]["value"], 0.0)
+        # 출하가 없으면 0% 가 아니라 None — 0% 로 보내면 전국 대비 큰 음수 격차가 거짓으로 나온다
+        for k in ("steer_1plus", "cow_1plus"):
+            self.assertIsNone(d["kpi"][k]["value"])
+            self.assertIsNone(d["kpi"][k]["delta"])
         self.assertEqual(d["trend"]["genders"]["거세"]["rows"], [])
         self.assertEqual(d["compare"], [])
 

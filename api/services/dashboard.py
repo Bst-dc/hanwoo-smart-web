@@ -148,7 +148,7 @@ def build(conn, now: datetime | None = None, member: str = "전체") -> dict:
     }
 
     def one_plus(gender: str) -> dict:
-        value = _num(one(ONE_PLUS_SQL + _farm_in(member), gender)) or 0.0           # 기존 앱: 값이 없거나 0 이면 0.0
+        value = _num(one(ONE_PLUS_SQL + _farm_in(member), gender))                  # 출하가 없으면 None(화면은 '-', 0% 로 보이면 전국과의 격차가 틀려진다)
         # 기준 연도는 1년치가 다 채워진 작년 (올해는 누계라 연중에 변함). 작년 값이 없으면 가장 최근 연도.
         gq = nat.get(gender, {}).get("grade_quality", {})
         base_year = now.year - 1
@@ -156,7 +156,7 @@ def build(conn, now: datetime | None = None, member: str = "전체") -> dict:
             base_year = national_stats.latest_year(nat, gender, "grade_quality")
         nat_val = (gq.get(base_year) or {}).get("1+이상") if base_year else None
         return {"value": value, "national": nat_val, "base_year": base_year if nat_val is not None else None,
-                "delta": None if nat_val is None else round(value - nat_val, 1)}
+                "delta": None if nat_val is None or value is None else round(value - nat_val, 1)}
 
     kpi["steer_1plus"] = one_plus("거세")
     kpi["cow_1plus"] = one_plus("암")

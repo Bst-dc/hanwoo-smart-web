@@ -1,6 +1,6 @@
 // 농가 컨설팅 KPI 보고서 A4 인쇄 · HTML 내려받기.
 // 이미 불러온 /api/kpi 응답(d)으로 A4 2쪽 분량의 독립 HTML 보고서를 만들어 새 탭에서 연다.
-import { esc, num } from "./api.js?v=ba4a635550";
+import { esc, num } from "./api.js?v=1c16951183";
 
 const fmt1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
 const won = (v) => (v === null || v === undefined ? "-" : `${Math.round(Number(v)).toLocaleString("ko-KR")}원`);
@@ -65,11 +65,13 @@ thead { display: table-header-group; }
 }
 `;
 
+const genderName = (g) => (g === "암" ? "암소" : "거세우");
+
 export function buildKpiReportHtml(d) {
   const { filters, activity: a, performance: p, before_after: ba, economics: ec } = d;
   const q1plus = p.metrics.find((m) => m.key === "q1plus");
   const periodLabel = filters.year === "전체" ? "전체 기간" : `${filters.year}년`;
-  const condText = `${filters.member} · ${periodLabel} · ${filters.gender}우`;
+  const condText = `${filters.member} · ${periodLabel} · ${genderName(filters.gender)}`;
 
   const perfRows = p.metrics.map((m) => {
     const cls = toneCls(m.diff, m.better);
@@ -141,7 +143,7 @@ export function buildKpiReportHtml(d) {
       <div class="s">기간 방문 ${num(a.total_visits)}회 · 지속관리 ${a.repeat_rate === null ? "-" : `${fmt1(a.repeat_rate)}%`}</div>
     </div>
     <div class="kpi-box">
-      <div class="k">1+ 이상 출현율 (${esc(filters.gender)}우)</div>
+      <div class="k">1+ 이상 출현율 (${esc(genderName(filters.gender))})</div>
       <div class="v">${q1plus?.farm === null || q1plus?.farm === undefined ? "-" : `${fmt1(q1plus.farm)}%`}</div>
       <div class="s ${toneCls(q1plus?.diff, "up")}">전국 대비 ${q1plus?.diff === null || q1plus?.diff === undefined ? "-" : signed(q1plus.diff, "%p")} (${num(p.heads)}두)</div>
     </div>
@@ -171,7 +173,7 @@ export function buildKpiReportHtml(d) {
     </tr></tbody>
   </table>
 
-  <h2>2. 출하 성적 및 전국 평균 비교 (품질·생산성 KPI) <small>${esc(filters.gender)}우 · ${num(p.farms)}호 · ${num(p.heads)}두 기준</small></h2>
+  <h2>2. 출하 성적 및 전국 평균 비교 (품질·생산성 KPI) <small>${esc(genderName(filters.gender))} · ${num(p.farms)}호 · ${num(p.heads)}두 기준</small></h2>
   <table>
     <colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup>
     <thead><tr><th class="l">평가 지표</th><th>관리 농가 평균</th><th>전국 평균(연도 가중)</th><th>전국 대비 격차</th></tr></thead>

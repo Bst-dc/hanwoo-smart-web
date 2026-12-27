@@ -80,6 +80,12 @@ class ApiSkeletonTest(unittest.TestCase):
         self.client.post("/api/auth/logout")
         self.assertEqual(self.client.get("/api/farms").status_code, 401)
 
+    def test_kpi_year_must_be_year_or_all(self):
+        self.client.post("/api/auth/login", json={"password": "test-pass"})
+        self.assertEqual(self.client.get("/api/kpi?year=abc").status_code, 422)   # 예전에는 int('abc') 로 500
+        self.assertEqual(self.client.get("/api/kpi?year=2026").status_code, 200)
+        self.assertEqual(self.client.get("/api/kpi?year=전체").status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()
