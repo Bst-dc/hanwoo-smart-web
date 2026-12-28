@@ -11,6 +11,7 @@ import sys
 
 from api import backup, db
 from api.services import ekape
+from api.services.shipment_input import grade_details
 
 COLS = ("maturity", "meat_color", "fat_color", "texture", "yield_index", "abattoir")
 CHUNK = 50
@@ -29,7 +30,7 @@ def fill(conn, records: list[dict]) -> int:
         if r.get("maturity") is None:
             continue
         cur = conn.execute(f"UPDATE shipment_records SET {', '.join(f'{c} = ?' for c in COLS)} WHERE animal_no = ? AND maturity IS NULL",
-                           (*(r.get(c) for c in COLS), r["animal_no"]))
+                           (*grade_details(r), r["animal_no"]))
         n += cur.rowcount
     conn.commit()
     return n

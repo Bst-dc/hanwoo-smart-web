@@ -145,6 +145,12 @@ def _or_zero(v):
     return v if isinstance(v, (int, float)) and not _blank(v) and v else 0
 
 
+def grade_details(r: dict) -> tuple:
+    """판정 항목 값 (maturity … abattoir). 축평원 값은 9.0 처럼 소수로 오는데 Postgres INTEGER 칸은 '9.0' 을 거부한다."""
+    ints = (r.get(k) for k in ("maturity", "meat_color", "fat_color", "texture"))
+    return (*(None if _blank(v) else int(v) for v in ints), r.get("yield_index"), r.get("abattoir"))
+
+
 def api_params(farm_id: int, r: dict):
     """축평원 성적 한 두 → API_SQL 값. 이력번호가 없으면 None (건너뜀). 규칙은 기존 앱과 같다."""
     ano = normalize_animal_no(r.get("animal_no"))
@@ -165,7 +171,7 @@ def api_params(farm_id: int, r: dict):
     return (farm_id, ano, gender.strip(), sdate, syear, r.get("month_age"),
             r.get("carcass_weight"), r.get("grade_quality"), r.get("grade_yield"), r.get("bms"),
             r.get("backfat"), r.get("ribeye"), cost, total_price,
-            *(r.get(k) for k in ("maturity", "meat_color", "fat_color", "texture", "yield_index", "abattoir")))
+            *grade_details(r))
 
 
 # ---------------------------------------------------------------- 엑셀

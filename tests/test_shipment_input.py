@@ -221,6 +221,19 @@ class SaveApiTest(unittest.TestCase):
         self.assertEqual((p[2], p[4], p[12], p[13]), ("암", 2026, 0, 0))             # 단가 없으면 0
         self.assertIsNone(si.api_params(1, {"animal_no": "  "}))
 
+    def test_grade_details_are_integers_for_postgres(self):
+        """축평원 값은 9.0 처럼 소수로 온다. Postgres INTEGER 칸은 '9.0' 을 거부한다(SQLite 는 받아서 못 걸러 낸다)."""
+        r = {"animal_no": "002000000007", "maturity": 9.0, "meat_color": 5.0, "fat_color": 3.0, "texture": 2.0, "yield_index": 61.5}
+        d = si.api_params(1, r)[-6:]
+        self.assertEqual(d, (9, 5, 3, 2, 61.5, None))
+        self.assertEqual([type(v) for v in d[:4]], [int] * 4)
+        from tools import backfill_grade_details as bf
+        conn = mock.Mock()
+        conn.execute.return_value.rowcount = 1
+        bf.fill(conn, [r])
+        sent = conn.execute.call_args[0][1][:4]
+        self.assertEqual([type(v) for v in sent], [int] * 4)
+
     def test_save_api_upserts_including_price_and_moves_farm(self):
         conn = memory_db()
         recs = [{"animal_no": "002000000001", "gender": "거세", "slaughter_date": "2026-01-13", "carcass_weight": 470.0,
