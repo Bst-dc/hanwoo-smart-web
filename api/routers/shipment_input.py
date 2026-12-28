@@ -70,6 +70,12 @@ class ApiRecord(BaseModel):
     ribeye: Num
     month_age: Num
     slaughter_date: Text
+    maturity: Num
+    meat_color: Num
+    fat_color: Num
+    texture: Num
+    yield_index: Num
+    abattoir: Text
 
 
 class SaveApiIn(BaseModel):

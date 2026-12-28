@@ -56,12 +56,17 @@ def stored(conn, visit_id):
 
 
 class FormValuesTest(unittest.TestCase):
-    def test_blank_form_uses_old_app_defaults(self):
-        v = sv.blank(TODAY)["values"]
-        self.assertEqual((v["region"], v["farmType"], v["fatteningPenDensity"], v["manureScore"], v["feedFrequency"]),
-                         ("대구", "전업", "적정", "적정(모양 유지)", 2))
-        self.assertEqual((v["visitDate"], v["investigator"], v["dailyAvgTemp"], v["avgHumidity"]), ("2026-10-13", "컨설턴트 배성태", 15.2, 61.1))
-        self.assertEqual(v["feed_matrix"]["번식우"]["조사료 급여수준"], "")
+    def test_blank_form_is_unsurveyed_not_zero_or_ok(self):
+        v = sv.blank(TODAY, {"name": "가농가", "code": "M1", "region": "영천"})["values"]
+        self.assertEqual((v["memberName"], v["memberId"], v["region"], v["dailyAvgTemp"]), ("가농가", "M1", "영천", 14.0))   # 농가 정보는 자동
+        self.assertEqual((v["visitDate"], v["investigator"]), ("2026-10-13", sv.DEFAULT_INVESTIGATOR))
+        auto = {"investigator", "visitDate", "memberName", "memberId", "region", "feed_matrix", *sv.WEATHER_FIELDS}
+        self.assertEqual({k: x for k, x in v.items() if k not in auto and x not in (None, "")}, {})        # 나머지는 모두 미조사
+
+    def test_unknown_farm_region_is_left_empty_not_daegu(self):
+        for farm in (None, {"name": "나", "code": "", "region": ""}, {"name": "나", "code": "", "region": "서울"}):
+            v = sv.blank(TODAY, farm)["values"]
+            self.assertEqual((v["region"], v["dailyAvgTemp"]), (None, None))
 
     def test_saved_blank_option_opens_unselected(self):
         v = sv.form_values(STORED, TODAY)
@@ -70,11 +75,11 @@ class FormValuesTest(unittest.TestCase):
         self.assertEqual(v["calfPenSize"], "기타")
         self.assertEqual(v["visitDate"], "2026-06-22")
 
-    def test_missing_key_gets_default_and_zero_weather_gets_region_value(self):
+    def test_missing_key_is_unsurveyed_and_zero_weather_gets_region_value(self):
         s = {k: v for k, v in STORED.items() if k != "floorCondition"}
         s["highTemp"] = 0.0
         v = sv.form_values(s, TODAY)
-        self.assertEqual(v["floorCondition"], "양호")      # 키가 없으면 기본값
+        self.assertIsNone(v["floorCondition"])             # 키가 없으면 미조사(예전에는 '양호')
         self.assertEqual((v["highTemp"], v["lowTemp"]), (36.7, -11.8))   # 0 → 영천 값, 저장값은 그대로
 
 
@@ -102,12 +107,37 @@ class SaveTest(unittest.TestCase):
 
     def test_create_numbers_visits_per_farm(self):
         conn = memory_db()
-        a = sv.create(conn, 1, sv.blank(TODAY)["values"])
+        a = sv.create(conn, 1, sv.blank(TODAY, {"name": "가농가", "code": "", "region": "대구"})["values"])
         b = sv.create(conn, 2, sv.blank(TODAY)["values"])
         self.assertEqual((a["visit_number"], b["visit_number"]), (2, 1))
         s = stored(conn, a["visit_id"])
         self.assertEqual((s["region"], s["dailyAvgTemp"], s["visitDate"]), ("대구", 15.2, "2026-10-13"))
-        self.assertEqual(len(s), len(sv.FIELDS))
+        self.assertEqual(set(s), set(sv.FIELDS) | {sv.FORM_KEY})
+        self.assertEqual((s["mortalityRate"], s["dewormingCount"], s["floorCondition"]), (None, None, ""))   # 안 적은 칸은 0·'양호'가 아니다
+
+    def test_real_zero_is_kept_and_can_be_cleared(self):
+        conn = memory_db()
+        v = sv.blank(TODAY)["values"]
+        v.update(mortalityRate="0", floorCondition="미흡")
+        vid = sv.create(conn, 2, v)["visit_id"]
+        self.assertEqual(stored(conn, vid)["mortalityRate"], 0.0)
+        v = sv.read(conn, 2, vid, TODAY)
+        self.assertEqual(v["extra_keys"], [])
+        v["values"].update(mortalityRate=None, floorCondition=None)
+        sv.update(conn, 2, vid, v["values"])
+        self.assertEqual((stored(conn, vid)["mortalityRate"], stored(conn, vid)["floorCondition"]), (None, ""))
+
+    def test_fields_that_do_not_fit_the_farm_type(self):
+        conn = memory_db()
+        v = sv.blank(TODAY)["values"]
+        v.update(breedingType="비육전문(거)", calvingInterval="13", aiMethod="자가 수정", calfSource="우시장")
+        s = stored(conn, sv.create(conn, 2, v)["visit_id"])
+        self.assertEqual((s["calvingInterval"], s["aiMethod"], s["calfSource"]), (None, "", "우시장"))
+        old = sv.read(conn, 1, 10, TODAY)["values"]                  # 예전 조사표를 고칠 때는 안 보인 칸을 지우지 않는다
+        old["breedingType"] = "비육전문(거)"
+        old["calvingInterval"] = None
+        sv.update(conn, 1, 10, old)
+        self.assertEqual(stored(conn, 10)["calvingInterval"], 13.0)
 
     def test_other_farms_visit_is_not_found(self):
         conn = memory_db()
@@ -116,7 +146,7 @@ class SaveTest(unittest.TestCase):
 
     def test_bad_values_are_rejected(self):
         base = sv.blank(TODAY)["values"]
-        for change, msg in [({"region": "서울"}, "선택지"), ({"castrationAge": "8.5"}, "정수"), ({"mortalityRate": "많음"}, "숫자"),
+        for change, msg in [({"region": "서울"}, "선택지"), ({"castrationAge": "8.5"}, "정수"), ({"mortalityRate": "많음"}, "숫자"), ({"mortalityRate": 130}, "100 이하"), ({"countCow": -1}, "0 이상"),
                             ({"visitDate": "6월 22일"}, "조사일자"), ({"consultingNotes": "가" * 5001}, "너무 깁니다")]:
             with self.assertRaisesRegex(sv.SurveyError, msg):
                 sv.clean({**base, **change})
@@ -149,9 +179,10 @@ class SurveyApiTest(unittest.TestCase):
 
     def test_form_list_read_create_update(self):
         f = self.client.get("/api/surveys/form").json()
-        self.assertEqual([s["title"][:2] for s in f["sections"]], ["1.", "2.", "3.", "4.", "5.", "6."])
+        self.assertEqual([s["title"][:2] for s in f["sections"]], ["1.", "2.", "3.", "4.", "5.", "6.", "7."])
         lst = self.client.get("/api/farms/1/visits").json()
         self.assertEqual([(v["visit_number"], v["has_survey"]) for v in lst["visits"]], [(1, True)])
+        self.assertEqual(lst["blank"]["values"]["memberName"], "가농가")
         d = self.client.get("/api/farms/1/visits/10").json()
         self.assertEqual(d["extra_keys"], ["_extra"])
         r = self.client.put("/api/farms/1/visits/10", json={"values": d["values"]})

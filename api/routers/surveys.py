@@ -47,7 +47,7 @@ def sheet(farm_id: int | None = Query(None, ge=1), inline: bool = False, conn=De
 @router.get("/farms/{farm_id}/visits")
 def visit_list(farm_id: int, conn=Depends(get_conn)):
     farm = _farm(conn, farm_id)
-    return {"farm": farm, "visits": surveys.visits(conn, farm_id), "blank": surveys.blank(date.today())}
+    return {"farm": farm, "visits": surveys.visits(conn, farm_id), "blank": surveys.blank(date.today(), farm)}
 
 
 @router.get("/farms/{farm_id}/visits/{visit_id}")

@@ -53,11 +53,11 @@ GROUP BY gender
 ORDER BY gender
 """
 
-# 암소를 도축 월령 36개월 미만·이상으로 나눈 평균 (12-21 사용자 요청). 36개월은 '이상'. 월령이 없는 소는 빼고 따로 센다.
+# 암소를 도축 월령 36개월 미만 / 36~59개월 / 60개월 이상으로 나눈 평균 (12-28 사용자 요청, 36·60개월은 윗구간). 월령이 없는 소는 빼고 따로 센다.
 # 전국(KOSIS)에는 월령 구분이 없어 전국 값은 붙이지 않는다(암소 전체 줄만 전국 값이 있다).
 COW_AGE_SQL = """
 SELECT
-    CASE WHEN month_age < 36 THEN '36개월 미만' ELSE '36개월 이상' END AS band,
+    CASE WHEN month_age < 36 THEN '36개월 미만' WHEN month_age < 60 THEN '36~59개월' ELSE '60개월 이상' END AS band,
     COUNT(id) AS heads,
     ROUND(AVG(carcass_weight), 1) AS carcass_weight,
     ROUND(AVG(bms), 1) AS bms,
@@ -67,8 +67,8 @@ SELECT
     ROUND(AVG(month_age), 1) AS month_age
 FROM shipment_records
 WHERE gender = '암' AND month_age IS NOT NULL{member}
-GROUP BY CASE WHEN month_age < 36 THEN '36개월 미만' ELSE '36개월 이상' END
-ORDER BY band
+GROUP BY CASE WHEN month_age < 36 THEN '36개월 미만' WHEN month_age < 60 THEN '36~59개월' ELSE '60개월 이상' END
+ORDER BY MIN(month_age)
 """
 COW_AGE_UNKNOWN_SQL = "SELECT COUNT(id) FROM shipment_records WHERE gender = '암' AND month_age IS NULL{member}"
 

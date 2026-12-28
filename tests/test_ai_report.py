@@ -21,7 +21,7 @@ for k in ("GITHUB_TOKEN", "EKAPE_API_KEY", "KOSIS_API_KEY", "ANTHROPIC_API_KEY")
 
 import db_schema  # noqa: E402
 from api import national_stats  # noqa: E402
-from api.services import ai_report, report_data  # noqa: E402
+from api.services import ai_report, auction, report_data  # noqa: E402
 
 STATS = national_stats.merge(national_stats.BASELINE, None)
 
@@ -88,38 +88,70 @@ class DataTest(unittest.TestCase):
 
     def test_profit_estimate_with_fixed_prices(self):
         p = report_data.profit_estimate(self.conn, 1, "거세", STATS, prices={})
-        # 농가: 470kg × (23038 + 18165)/2,  전국 2026: 486.6kg(축평원 소도체분석센터) × Σ(등급단가 × 비율)
-        farm = 470.0 * (23038 + 18165) / 2
-        nat_kg = 23038 * .462 + 19590 * .284 + 18165 * .186 + 14969 * .06 + 12735 * .007      # 전국 2026 거세 육질 비율(KOSIS 월별)
-        nat = 486.6 * nat_kg
+        # 농가 2025 2두와 '같은 해' 전국 2025 를 비교한다(예전에는 전국 최신 해 2026). 470kg × (23038 + 18165)/2, 전국 478.1kg × Σ(등급단가 × 비율)
+        self.assertEqual((p["비교_연도"], p["head_count"], p["diff_weight_per_head_kg"]), (2025, 2, -8.1))
+        self.assertIn("2두로 적어", p["주의"])
+        t = auction.year_table(2025, "거세")[0]
+        farm = 470.0 * (t["1++"] + t["1"]) / 2
+        q = STATS["거세"]["grade_quality"][2025]
+        used = {g: q[g] for g in ("1++", "1+", "1", "2", "3")}
+        nat = 478.1 * (sum(t[g] * v for g, v in used.items()) + t["등외"] * max(0, 100 - sum(used.values()))) / 100
         self.assertEqual(p["farm_revenue_per_head_est"], int(round(farm)))
         self.assertEqual(p["national_revenue_per_head_est"], int(round(nat)))
         self.assertEqual(p["total_diff_revenue"], round(farm - nat) * 2)
-        self.assertIn("고정값", p["가격_기준"])
+        self.assertIn("2025년", p["가격_기준"])
 
     def test_gender_without_records_is_left_out(self):
         self.assertEqual(report_data.gender_data(self.conn, 2, STATS, prices={}), {})
 
-    def test_survey_keys_are_relabelled_inside_too(self):
+    def test_survey_for_prompt_sends_only_known_fields_with_korean_labels(self):
         s = report_data.survey_for_prompt(report_data.last_visit(self.conn, 1))
-        self.assertEqual(s["visit_number"], 2)                            # 마지막 방문
-        self.assertEqual(s["survey_data"]["지역"], "영천")
-        self.assertEqual(s["survey_data"]["TMR 급여"], "부")
-        self.assertEqual(s["survey_data"]["_extra"], {"zone": "A"})
+        self.assertEqual(s["방문회차"], 2)                                 # 마지막 방문
+        self.assertEqual(s["조사한_항목"]["지역"], "영천")
+        self.assertEqual(s["조사한_항목"]["TMR 급여"], "부")
+        self.assertNotIn("zone", json.dumps(s, ensure_ascii=False))       # 양식 밖의 모르는 키는 보내지 않는다
+
+    def test_unsurveyed_fields_are_listed_not_sent_as_zero(self):
+        old = {"survey_data": {"mortalityRate": 0.0, "castrationAge": 8, "floorCondition": ""}}
+        s = report_data.survey_for_prompt(old)
+        self.assertEqual(s["조사한_항목"], {"거세시기(개월)": 8})
+        self.assertIn("최근 1년 폐사율(%)", s["조사하지_않은_항목"])
+        new = {"survey_data": {"_form": 2, "mortalityRate": 0.0}}         # 새 양식의 0 은 정말 0
+        self.assertEqual(report_data.survey_for_prompt(new)["조사한_항목"], {"최근 1년 폐사율(%)": 0.0})
+
+    def test_no_personal_data_in_the_prompt(self):
+        self.conn.execute("UPDATE farms SET farm_name='홍길동', owner_name='홍길동', farm_code='M7788', phone='010-1234-5678', address='영천시 가상리 12' WHERE id=1")
+        visit = {"visit_number": 1, "visit_date": "2026-06-01", "consultant_name": "컨설턴트 김조사", "consult_notes": "홍길동 농가 방문",
+                 "survey_data": {"_form": 2, "memberName": "홍길동", "memberId": "M7788", "investigator": "컨설턴트 김조사", "region": "영천",
+                                 "consultingNotes": "홍길동님(010 1234 5678, M7788) 영천시 가상리 12. 김조사 방문. 소 002 1234 5678 9 기침",
+                                 "phone": "010-9999-8888", "_extra": {"sideJob": "비밀직업", "conceptionRate": 60}}}
+        fix = report_data.redactor(self.conn, 1, visit)
+        _, prompt = ai_report.build_request({}, report_data.survey_for_prompt(visit, fix), "")
+        for secret in ("홍길동", "김조사", "M7788", "1234", "9999", "가상리", "비밀직업"):
+            self.assertNotIn(secret, prompt)
+        self.assertIn("기침", prompt)
+        self.assertIn('"수태율(%)": 60', prompt)
+
+    def test_names_are_filled_in_on_the_server(self):
+        f = ai_report.fill_names
+        self.assertEqual(f("# {{농가명}} 농가 / {{ 컨설턴트 }}", "가농가", "김조사", final=True), "# 가농가 농가 / 김조사")
+        self.assertEqual(f("안녕 {{농가", "가농가", "김"), "안녕 ")            # 덜 온 표시는 다음 조각까지 보류
+        self.assertEqual(f("안녕 {", "가농가", "김"), "안녕 ")
+        self.assertEqual(f("안녕 {{농가", "가농가", "김", final=True), "안녕 {{농가")
 
 
 class PromptTest(unittest.TestCase):
     def test_knowledge_block_is_cached_and_last(self):
-        sys_blocks, prompt = ai_report.build_request("가농가", {}, {}, "자료 본문")
+        sys_blocks, prompt = ai_report.build_request({}, {}, "자료 본문")
         self.assertEqual(len(sys_blocks), 2)
         self.assertEqual(sys_blocks[1]["cache_control"], {"type": "ephemeral", "ttl": "1h"})
         self.assertNotIn("컨설턴트 노트", sys_blocks[0]["text"])         # 노트가 없으면 노트 규칙도 없다
-        self.assertIn("[농가명]: 가농가", prompt)
+        self.assertIn("[농가명]: {{농가명}}", prompt)
         self.assertIn("(이 농가는 등록된 출하성적이 없습니다)", prompt)
-        self.assertEqual(len(ai_report.build_request("가농가", {}, {}, "")[0]), 1)
+        self.assertEqual(len(ai_report.build_request({}, {}, "")[0]), 1)
 
     def test_notes_get_their_own_cache_block_and_a_rule_in_the_instructions(self):
-        sys_blocks, _ = ai_report.build_request("가농가", {}, {}, "자료 본문", "[컨설턴트 현장 노트] 노트 본문")
+        sys_blocks, _ = ai_report.build_request({}, {}, "자료 본문", "[컨설턴트 현장 노트] 노트 본문")
         self.assertEqual(len(sys_blocks), 3)
         self.assertEqual(sys_blocks[1]["text"], "[참고 전문자료]\n자료 본문")      # 노트가 바뀌어도 이 블록은 그대로
         self.assertNotIn("노트", sys_blocks[1]["text"])
@@ -129,7 +161,7 @@ class PromptTest(unittest.TestCase):
         self.assertIn("'컨설턴트 노트'라고 밝히고", sys_blocks[0]["text"])
         self.assertIn("7단 구성", sys_blocks[0]["text"])
         # 전문자료가 없으면 노트만 따로 들어가지 않는다 (일반 리포트)
-        self.assertEqual(len(ai_report.build_request("가농가", {}, {}, "", "노트")[0]), 1)
+        self.assertEqual(len(ai_report.build_request({}, {}, "", "노트")[0]), 1)
 
     def test_html_does_not_pass_tags_through(self):
         h = ai_report.to_html("# 제목\n\n<script>alert(1)</script>\n\n| a | b |\n|---|---|\n| 1 | 2 |")
@@ -279,7 +311,7 @@ class JobTest(unittest.TestCase):
         ai_report.JOBS.clear()
         self.conn = memory_db()
         self.connect = lambda: KeepOpen(self.conn)
-        p = mock.patch.object(report_data, "eumseong_prices", lambda year, get=None: None)
+        p = mock.patch.object(auction.ekape, "api_key", lambda: None)
         p.start()
         self.addCleanup(p.stop)
 
@@ -293,6 +325,26 @@ class JobTest(unittest.TestCase):
 
     def reports(self):
         return [tuple(r) for r in self.conn.execute("SELECT visit_id, report_mode, full_markdown FROM ai_reports ORDER BY report_mode")]
+
+    def test_job_hides_names_from_ai_but_saves_them(self):
+        seen = {}
+
+        def stream(system, prompt, on_text, should_stop):
+            seen["all"] = json.dumps(system, ensure_ascii=False) + prompt
+            for c in ("# {{농", "가명}} 농가", " · {{컨설턴트}}"):
+                on_text(c)
+            return "end_turn"
+        self.conn.execute("UPDATE farms SET farm_name = '홍길동' WHERE id = 1")
+        self.conn.execute("UPDATE visits SET consultant_name = '김조사' WHERE farm_id = 1")
+        job = ai_report.start(1, "홍길동", "일반", stream_fn=stream, connect=self.connect)
+        for _ in range(200):
+            if job["status"] != "running":
+                break
+            time.sleep(0.02)
+        self.assertEqual(job["status"], "done")
+        self.assertNotIn("홍길동", seen["all"])
+        self.assertNotIn("김조사", seen["all"])
+        self.assertEqual(self.reports()[0][2], "# 홍길동 농가 · 김조사")
 
     def test_complete_report_is_saved_to_last_visit_per_mode(self):
         j = self.run_job(fake_stream(["# 리포트", " 본문"]))

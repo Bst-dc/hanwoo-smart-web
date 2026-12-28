@@ -29,7 +29,7 @@ ISSUE_XML = ("<response><body><items><item><issueNo>{}     </issueNo><issueDate>
              "<abattDate>2026-01-13</abattDate></item></items></body></response>")
 GRADE_XML = """<response><body><items><item>
 <judgeSexNm>{sex}</judgeSexNm><costAmt>{cost}</costAmt><weight>458</weight><qgrade>1+</qgrade><wgrade>A</wgrade>
-<insfat>7</insfat><backfat>10</backfat><rea>99</rea><birthmonth>31</birthmonth><abattDate>2026-01-13</abattDate>
+<growth>9</growth><yuksak>5</yuksak><fatsak>3</fatsak><tissue>2</tissue><windex>59.68</windex><abattNm>시험공판장</abattNm><insfat>7</insfat><backfat>10</backfat><rea>99</rea><birthmonth>31</birthmonth><abattDate>2026-01-13</abattDate>
 <judgeDate>2026-01-14</judgeDate></item></items></body></response>"""
 
 
@@ -104,7 +104,8 @@ class EkapeTest(unittest.TestCase):
         r = ekape.parse_grade(GRADE_XML.format(sex="거세", cost="21000"), "002000000009")
         self.assertEqual(r, {"animal_no": "002000000009", "gender": "거세", "costAmt": 21000.0, "carcass_weight": 458.0,
                              "grade_quality": "1+", "grade_yield": "A", "bms": 7.0, "backfat": 10.0, "ribeye": 99.0,
-                             "month_age": 31.0, "slaughter_date": "2026-01-13"})
+                             "month_age": 31.0, "slaughter_date": "2026-01-13", "maturity": 9.0, "meat_color": 5.0, "fat_color": 3.0,
+                             "texture": 2.0, "yield_index": 59.68, "abattoir": "시험공판장"})
         self.assertEqual(ekape.parse_grade(GRADE_XML.format(sex="암", cost=""), "x")["gender"], "암")
         self.assertIsNone(ekape.parse_grade(GRADE_XML.format(sex="", cost=""), "x")["gender"])
         self.assertIsNone(ekape.parse_grade("<r/>", "x"))                       # item 없음
@@ -215,9 +216,9 @@ class SaveApiTest(unittest.TestCase):
         p = si.api_params(1, {"animal_no": "2000000005", "gender": None, "slaughter_date": "", "carcass_weight": 450.5,
                               "costAmt": 20000.0, "month_age": 30.0})
         self.assertEqual(p[:5], (1, "002000000005", "거세", "2025-01-01", 2025))     # 성별·날짜 기본값
-        self.assertEqual(p[-2:], (20000.0, 9010000))                                  # 단가, int(450.5*20000)
+        self.assertEqual(p[12:14], (20000.0, 9010000))                                  # 단가, int(450.5*20000)
         p = si.api_params(1, {"animal_no": "002000000006", "gender": " 암 ", "slaughter_date": "2026-01-13", "costAmt": None})
-        self.assertEqual((p[2], p[4], p[-2], p[-1]), ("암", 2026, 0, 0))             # 단가 없으면 0
+        self.assertEqual((p[2], p[4], p[12], p[13]), ("암", 2026, 0, 0))             # 단가 없으면 0
         self.assertIsNone(si.api_params(1, {"animal_no": "  "}))
 
     def test_save_api_upserts_including_price_and_moves_farm(self):
@@ -233,8 +234,28 @@ class SaveApiTest(unittest.TestCase):
         a, b = rows["002000000001"], rows["002000000002"]
         self.assertEqual((a["carcass_weight"], a["price_per_kg"], a["total_price"], a["data_source"], a["slaughter_year"]),
                          (470.0, 21000, 9870000, "ekape_api", 2026))
-        self.assertEqual((b["farm_id"], b["price_per_kg"], b["total_price"]), (1, 0, 0))   # 나농가 → 가농가로 옮겨짐
+        self.assertEqual((b["farm_id"], b["price_per_kg"], b["total_price"]), (1, None, None))   # 나농가 → 가농가로 옮겨짐, 단가는 원래도 없었다
         self.assertEqual(len(rows), 2)
+
+    def test_lookup_without_price_or_details_keeps_what_was_stored(self):
+        conn = memory_db()
+        r = {"animal_no": "002000000001", "gender": "암", "slaughter_date": "2026-01-13", "carcass_weight": 400.0,
+             "costAmt": 15000.0, "maturity": 9, "abattoir": "가"}
+        si.save_api(conn, 1, [r])
+        si.save_api(conn, 1, [{**r, "costAmt": None, "maturity": None, "abattoir": None, "carcass_weight": 401.0}])
+        x = conn.execute("SELECT carcass_weight, price_per_kg, total_price, maturity, abattoir FROM shipment_records WHERE animal_no='002000000001'").fetchone()
+        self.assertEqual(tuple(x), (401.0, 15000, 6000000, 9, "가"))
+
+    def test_backfill_fills_only_empty_detail_columns(self):
+        from tools import backfill_grade_details as bf
+        conn = memory_db()
+        nos = bf.targets(conn)
+        self.assertTrue(nos)
+        before = dict(conn.execute("SELECT * FROM shipment_records WHERE animal_no=?", (nos[0],)).fetchone())
+        self.assertEqual(bf.fill(conn, [{"animal_no": nos[0], "maturity": 8, "carcass_weight": 1.0}, {"animal_no": nos[-1], "maturity": None}]), 1)
+        after = dict(conn.execute("SELECT * FROM shipment_records WHERE animal_no=?", (nos[0],)).fetchone())
+        self.assertEqual({k for k in after if after[k] != before[k]}, {"maturity"})
+        self.assertNotIn(nos[0], bf.targets(conn))
 
     def test_save_rolls_back_everything_on_error(self):
         conn = memory_db()

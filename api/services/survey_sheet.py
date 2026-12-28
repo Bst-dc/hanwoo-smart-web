@@ -34,10 +34,6 @@ td.fill { height: 8mm; }
 @media print { .bar { display: none; } .sheet { padding: 0; } }
 """
 
-WEATHER_LABEL = {"dailyAvgTemp": "연평균기온 (℃)", "highTemp": "최고기온 (℃)", "lowTemp": "최저기온 (℃)",
-                 "annualPrecip": "평균강수량 (연간) (mm)", "avgWindSpeed": "평균풍속 (m/s)", "avgHumidity": "평균상대습도 (%)"}
-
-
 def _boxes(options, checked=None) -> str:
     # 선택지 사이에 공백을 둬야 긴 목록이 칸 안에서 줄바꿈된다 (각 선택지는 nowrap 이라 중간에서 끊기지 않는다)
     return " ".join(f'<span class="opt">{"☑" if o == checked else "☐"} {e(o)}</span>' for o in options)
@@ -111,10 +107,10 @@ def build_html(farm: dict | None = None) -> str:
     body = "".join(_section(s, prefill, weather) for s in surveys.FORM)
     return f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>현장조사표(수기용){e(sub)}</title><style>{CSS}</style></head><body>
+<title>현장조사표(수기용){sub}</title><style>{CSS}</style></head><body>
 <div class="bar"><button onclick="window.print()">🖨️ 인쇄 (A4)</button><span>용지에 손으로 적은 뒤, 앱의 '현장조사 → 새 방문조사 작성'에 같은 순서로 입력하세요.</span></div>
 <div class="sheet">
-<h1>한우 스마트 컨설팅 · 현장조사표{e(sub)}</h1>
-<p class="guide">선택 항목은 해당하는 칸에 ✔ 표시, 숫자·글 항목은 빈 칸에 직접 적습니다. 항목 순서는 앱 입력 화면과 같습니다.</p>
+<h1>한우 스마트 컨설팅 · 현장조사표{sub}</h1>
+<p class="guide">선택 항목은 해당하는 칸에 ✔ 표시, 숫자·글 항목은 빈 칸에 직접 적습니다. 모르는 칸은 비워 두고, 0 은 정말 0 일 때만 적습니다. 항목 순서는 앱 입력 화면과 같습니다.</p>
 {body}
 </div></body></html>"""

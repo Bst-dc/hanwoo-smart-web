@@ -75,6 +75,25 @@ class QualityLossTest(unittest.TestCase):
         self.assertEqual(r["unpriced_count"], 1)
 
 
+class AgedCowTest(unittest.TestCase):
+    """성숙도 때문에 내려간 암소는 놓친 돈이 아니다."""
+    def test_maturity_wins_over_age(self):
+        rows = [row("O1", 6, "1", age=110, gender="암") | {"maturity": 9},      # 성숙도 9 → 따로 센다
+                row("O2", 6, "1", age=70, gender="암"),                          # 성숙도 모름, 60개월 이상 → 따로 센다
+                row("O3", 6, "1", age=70, gender="암") | {"maturity": 5, "meat_color": 7},   # 성숙도 5 → 다른 까닭, 손실에 넣는다
+                row("O4", 6, "1", age=40, gender="암"),                          # 젊은 암소 → 손실
+                row("O5", 6, "1", age=70)]                                       # 거세우는 월령으로 빼지 않는다
+        q = la.quality_loss(rows, PRICES)
+        self.assertEqual((q["aged"]["count"], q["aged"]["by_maturity"], len(q["aged"]["items"])), (2, 1, 2))
+        self.assertEqual(sorted(i["animal_no"] for i in q["downgraded"]["items"]), ["O3", "O4", "O5"])
+        self.assertEqual(q["downgraded"]["loss_total"], 3 * 2000 * 500)
+        self.assertIn("성숙도 5 · 육색 7", [i["detail"] for i in q["downgraded"]["items"]])
+
+    def test_old_cow_keeping_her_grade_still_counts_as_borderline(self):
+        q = la.quality_loss([row("O6", 6, "1+", age=100, gender="암")], PRICES)
+        self.assertEqual((q["aged"]["count"], q["borderline"]["count"]), (0, 1))
+
+
 class FatTest(unittest.TestCase):
     def test_c_grade(self):
         rows = [row("F1", 6, "1+", y="C", bf=20), row("F2", 6, "1+", y="C", bf=18), row("F3", 6, "1+", y="A", bf=6),

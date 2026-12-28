@@ -31,6 +31,12 @@ def connect():
     if cols and "member_type" not in cols:                 # 기존 농가는 모두 조합원
         conn.execute("ALTER TABLE farms ADD COLUMN member_type TEXT NOT NULL DEFAULT '조합원'")
         conn.commit()
+    ship = {r[1] for r in conn.execute("PRAGMA table_info(shipment_records)")}
+    lack = [(c, t) for c, t in db_schema.GRADE_DETAIL_COLUMNS if ship and c not in ship]
+    for c, t in lack:
+        conn.execute(f"ALTER TABLE shipment_records ADD COLUMN {c} {t}")
+    if lack:
+        conn.commit()
     return conn
 
 

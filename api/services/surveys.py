@@ -8,6 +8,13 @@
 - 양식에 없는 기존 키(엑셀에서 옮긴 _extra 등)는 지우지 않는다: {**기존, **새 값}.
 - 날씨 칸은 저장된 값이 0·빈 값이면 지역의 기본 날씨로 채워 보여 준다.
 - 새 방문은 그 농가의 마지막 회차 + 1, visits 와 field_surveys 를 함께 넣는다. 고치면 visits 의 날짜·조사자도 고친다.
+
+2026-12-28 부터 다른 점 — 안 적은 칸을 사실처럼 저장하지 않는다:
+- 새 조사표는 조사자·조사일자·농가 이름·번호·지역만 채우고 나머지는 모두 '미조사'(빈칸)로 연다.
+  예전에는 0·'적정'·'무혈' 같은 기본값이 저장돼, 적지 않은 칸을 AI 리포트가 사실로 읽었다(폐사율 0 이 23건 중 23건).
+- 숫자 칸의 빈칸은 None 으로 저장한다. 0 은 정말 0 일 때만 적는다. 새 양식으로 쓴 조사표에는 _form 표시를 남긴다
+  (표시가 없는 예전 조사표의 0 은 미조사일 수 있다 — report_data.survey_for_prompt).
+- 사육형태에 맞지 않는 칸(hide_for)은 화면에서 감추고, 새 조사표에는 저장하지 않는다.
 """
 import json
 import logging
@@ -68,6 +75,10 @@ FEED_LEVELS = ['낮음', '적정', '높음']
 
 PEN_SIZE = ["5X10", "4X8", "3X6", "운동장", "계류", "기타"]
 DENSITY = ["높음", "적정", "낮음"]
+FORM_VERSION = 2                       # 빈칸을 '미조사'로 저장하는 양식
+FORM_KEY = "_form"
+FATTEN_ONLY = ["비육전문(거)", "비육전문(암)", "비육전문(거,암)"]   # 번식 칸을 감출 사육형태
+BREED_ONLY = ["암소번식"]                                          # 비육 칸을 감출 사육형태
 YES_NO = ["여", "부"]
 YES_NO2 = ["예", "아니오"]
 DEFAULT_INVESTIGATOR = "컨설턴트 배성태"   # 기존 앱과 같은 기본값
@@ -82,66 +93,75 @@ def _f(key, label, kind, default=None, options=None, **extra):
     return d
 
 
-# 양식 — 기존 앱의 순서·이름·선택지·새 조사표 기본값 그대로
+# 양식 — 기존 앱의 순서·이름·선택지. 기본값은 비운다(None = 미조사). hide_for 는 그 사육형태일 때 감추는 칸
 FORM = [
     {"title": "1. 조사 기본정보", "open": True, "fields": [
         _f("investigator", "조사자 성명", "text", DEFAULT_INVESTIGATOR),
         _f("visitDate", "조사일자", "date", None),
         _f("memberName", "조합원명", "text", ""),
         _f("memberId", "조합원번호", "text", ""),
-        _f("region", "지역", "select", REGIONS[0], REGIONS, hint="고르면 아래 날씨 정보가 그 지역 값으로 자동 기록됩니다"),
-        _f("farmType", "전업여부", "radio", "전업", ["전업", "겸업"]),
-        _f("bizGoal", "🎯 농가 경영 목표 (출하 전략)", "select", "28개월 조기출하(회전율 최우선)",
+        _f("region", "지역", "select", None, REGIONS, hint="농가에 등록된 지역입니다. 고르면 아래 날씨 정보가 그 지역 값으로 자동 기록됩니다"),
+        _f("farmType", "전업여부", "radio", None, ["전업", "겸업"]),
+        _f("breedingType", "사육형태", "select", None, ["일관사육", "암소번식", "비육전문(거)", "비육전문(암)", "비육전문(거,암)"],
+           hint="고르면 이 농가에 해당 없는 칸(번식 또는 비육)은 숨겨집니다"),
+        _f("bizGoal", "🎯 농가 경영 목표 (출하 전략)", "select", None,
            ["28개월 조기출하(회전율 최우선)", "30개월 이상 장기비육(육질 투플러스 최우선)", "복합"]),
     ]},
     {"title": f"2. 날씨 정보 ({WEATHER_YEAR}년 기준)", "open": True, "fields": [
-        _f("dailyAvgTemp", "연평균기온 (℃)", "float", 0.0),
-        _f("highTemp", "최고기온 (℃)", "float", 0.0),
-        _f("lowTemp", "최저기온 (℃)", "float", 0.0),
-        _f("annualPrecip", "평균강수량 (연간) (mm)", "float", 0.0),
-        _f("avgWindSpeed", "평균풍속 (m/s)", "float", 0.0),
-        _f("avgHumidity", "평균상대습도 (%)", "float", 0.0),
+        _f("dailyAvgTemp", "연평균기온 (℃)", "float", None),
+        _f("highTemp", "최고기온 (℃)", "float", None),
+        _f("lowTemp", "최저기온 (℃)", "float", None),
+        _f("annualPrecip", "평균강수량 (연간) (mm)", "float", None),
+        _f("avgWindSpeed", "평균풍속 (m/s)", "float", None),
+        _f("avgHumidity", "평균상대습도 (%)", "float", None),
     ]},
-    {"title": "3. 축산 사육환경", "open": False, "fields": [
-        _f("breedingType", "사육형태", "select", "일관사육", ["일관사육", "암소번식", "비육전문(거)", "비육전문(암)", "비육전문(거,암)"]),
-        _f("fatteningPenSize", "비육우방 크기", "select", "5X10", PEN_SIZE),
-        _f("fatteningPenDensity", "비육우방 밀도", "select", "적정", DENSITY),
-        _f("breedingPenSize", "번식우방 크기", "select", "5X10", PEN_SIZE),
-        _f("breedingPenDensity", "번식우방 밀도", "select", "적정", DENSITY),
-        _f("calfPenSize", "송아지우방 크기", "select", "5X10", PEN_SIZE),
-        _f("calfPenDensity", "송아지우방 밀도", "select", "적정", DENSITY),
-        _f("bulkBin", "벌크빈", "radio", "부", YES_NO),
-        _f("autoFeeder", "자동급이시설", "radio", "부", YES_NO),
-        _f("tmr", "TMR 급여", "radio", "부", YES_NO),
-        _f("selfMix", "자가배합", "radio", "부", YES_NO),
-        _f("castrationAge", "거세시기 (개월)", "int", 0),
-        _f("castrationMethod", "거세방법", "radio", "무혈", ["무혈", "유혈"]),
-        _f("floorCondition", "축사바닥", "select", "양호", ["우수", "양호", "미흡"]),
-        _f("dewormingCount", "정기구충 (회/년)", "int", 0),
-        _f("waterQuality", "💧 음수(물) 관리 실태", "select", "보통", ["매우 청결", "보통", "불량(이끼, 분변 오염 등)"]),
-        _f("manureScore", "💩 소 분변 상태", "select", "적정(모양 유지)", ["과도하게 묽음", "적정(모양 유지)", "과도하게 단단함"]),
-        _f("troughCleaning", "🍽️ 사조(밥통) 매일 청소 및 잔량 폐기", "radio", "예", YES_NO2),
+    {"title": "3. 핵심 점검 (출하성적과 함께 볼 항목)", "open": True, "fields": [
+        _f("finisherFeedKg", "비육후기 배합사료량 (한 마리, 하루)", "radio", None, ["8kg 미만", "8~10kg", "10kg 초과", "제한 없이 급여"], hide_for=BREED_ONLY),
+        _f("finisherForage", "비육후기 조사료", "radio", None, ["볏짚 위주", "건초 위주(라이그라스·티모시 등)", "볏짚과 건초 섞음", "거의 안 줌"], hide_for=BREED_ONLY),
+        _f("ventilation", "환기·송풍팬", "radio", None, ["좋음(팬 충분)", "보통(팬 있으나 부족)", "나쁨(팬 없음·공기 정체)"]),
+        _f("headsPerPen", "비육우방 한 칸 두수", "radio", None, ["4두 이하", "5~6두", "7두 이상"], hide_for=BREED_ONLY),
+        _f("calfSource", "밑소 구입처", "radio", None, ["자가생산", "고정 농가", "우시장", "섞여 있음"], hide_for=BREED_ONLY),
+        _f("ultrasound", "출하 전 초음파 선별", "radio", None, ["함", "가끔", "안 함"], hide_for=BREED_ONLY),
     ]},
-    {"title": "4. 사료급여", "open": False, "fields": [
+    {"title": "4. 축산 사육환경", "open": False, "fields": [
+        _f("fatteningPenSize", "비육우방 크기", "select", None, PEN_SIZE, hide_for=BREED_ONLY),
+        _f("fatteningPenDensity", "비육우방 밀도", "select", None, DENSITY, hide_for=BREED_ONLY),
+        _f("breedingPenSize", "번식우방 크기", "select", None, PEN_SIZE, hide_for=FATTEN_ONLY),
+        _f("breedingPenDensity", "번식우방 밀도", "select", None, DENSITY, hide_for=FATTEN_ONLY),
+        _f("calfPenSize", "송아지우방 크기", "select", None, PEN_SIZE),
+        _f("calfPenDensity", "송아지우방 밀도", "select", None, DENSITY),
+        _f("bulkBin", "벌크빈", "radio", None, YES_NO),
+        _f("autoFeeder", "자동급이시설", "radio", None, YES_NO),
+        _f("tmr", "TMR 급여", "radio", None, YES_NO),
+        _f("selfMix", "자가배합", "radio", None, YES_NO),
+        _f("castrationAge", "거세시기 (개월)", "int", None),
+        _f("castrationMethod", "거세방법", "radio", None, ["무혈", "유혈"]),
+        _f("floorCondition", "축사바닥", "select", None, ["우수", "양호", "미흡"]),
+        _f("dewormingCount", "정기구충 (회/년)", "int", None),
+        _f("waterQuality", "💧 음수(물) 관리 실태", "select", None, ["매우 청결", "보통", "불량(이끼, 분변 오염 등)"]),
+        _f("manureScore", "💩 소 분변 상태", "select", None, ["과도하게 묽음", "적정(모양 유지)", "과도하게 단단함"]),
+        _f("troughCleaning", "🍽️ 사조(밥통) 매일 청소 및 잔량 폐기", "radio", None, YES_NO2),
+    ]},
+    {"title": "5. 사료급여", "open": False, "fields": [
         _f("feedOrder", "급여순서", "text", "", placeholder="예: 조사료 → 배합사료"),
-        _f("feedFrequency", "급여횟수 (회/일)", "int", 2),
-        _f("forageQuality", "🌾 조사료의 품질(질) 평가", "select", "보통(볏짚/라이그라스 혼합)",
+        _f("feedFrequency", "급여횟수 (회/일)", "int", None),
+        _f("forageQuality", "🌾 조사료의 품질(질) 평가", "select", None,
            ["우수(알팔파, 티모시 등 수입산 위주)", "보통(볏짚/라이그라스 혼합)", "미흡(수분 과다, 곰팡이 관찰)"]),
         _f("feed_matrix", "단계별 사료 품목·급여수준", "feed", None),
     ]},
-    {"title": "5. 사육두수 현황", "open": False, "fields": [
-        _f("countCow", "번식우(암소) (두)", "int", 0),
-        _f("countSteer", "거세우 (두)", "int", 0),
-        _f("countGrowing", "육성우 (두)", "int", 0),
-        _f("countCalf", "송아지 (두)", "int", 0),
-        _f("countOptimal", "적정 사육두수 (두)", "int", 0),
+    {"title": "6. 사육두수 현황", "open": False, "fields": [
+        _f("countCow", "번식우(암소) (두)", "int", None, hide_for=FATTEN_ONLY),
+        _f("countSteer", "거세우 (두)", "int", None, hide_for=BREED_ONLY),
+        _f("countGrowing", "육성우 (두)", "int", None),
+        _f("countCalf", "송아지 (두)", "int", None),
+        _f("countOptimal", "적정 사육두수 (두)", "int", None),
     ]},
-    {"title": "6. 번식관리 · 7. 질병예방 · 8. 특이사항", "open": False, "fields": [
-        _f("aiMethod", "인공수정 방법", "radio", "자가 수정", ["자가 수정", "수정사 의뢰"]),
-        _f("calvingInterval", "평균 분만간격 (개월)", "float", 0.0),
-        _f("mortalityRate", "최근 1년 폐사율 (%)", "float", 0.0),
-        _f("weaningAge", "송아지 이유 월령", "float", 0.0, step=0.5),
-        _f("artificialRearing", "인공포유 여부", "radio", "아니오", YES_NO2),
+    {"title": "7. 번식관리 · 질병예방 · 특이사항", "open": False, "fields": [
+        _f("aiMethod", "인공수정 방법", "radio", None, ["자가 수정", "수정사 의뢰"], hide_for=FATTEN_ONLY),
+        _f("calvingInterval", "평균 분만간격 (개월)", "float", None, placeholder="예: 12.5", hide_for=FATTEN_ONLY),
+        _f("mortalityRate", "최근 1년 폐사율 (%)", "float", None, max=100),
+        _f("weaningAge", "송아지 이유 월령", "float", None, step=0.5, hide_for=FATTEN_ONLY),
+        _f("artificialRearing", "인공포유 여부", "radio", None, YES_NO2, hide_for=FATTEN_ONLY),
         _f("consultingNotes", "현장 점검 소견 및 컨설팅사항", "textarea", ""),
     ]},
 ]
@@ -218,14 +238,14 @@ def form_values(existing: dict, today: date) -> dict:
                 vals[key] = today.isoformat()
         elif kind == "int":
             try:
-                vals[key] = int(existing.get(key, f["default"]))
+                vals[key] = int(existing.get(key))
             except (TypeError, ValueError):
-                vals[key] = f["default"]
+                vals[key] = None
         elif kind == "float":
             try:
-                vals[key] = float(existing.get(key, f["default"]))
+                vals[key] = float(existing.get(key))
             except (TypeError, ValueError):
-                vals[key] = f["default"]
+                vals[key] = None
         elif kind == "feed":
             vals[key] = _feed_for_form(existing.get(key))
         else:
@@ -236,7 +256,7 @@ def form_values(existing: dict, today: date) -> dict:
     for key, wkey in WEATHER_FIELDS.items():
         saved = existing.get(key)
         if saved in (None, 0, 0.0, ""):
-            vals[key] = float(wd.get(wkey, 0.0))
+            vals[key] = float(wd[wkey]) if wkey in wd else None        # 날씨 자료가 없는 지역은 빈칸
     return vals
 
 
@@ -246,11 +266,23 @@ def read(conn, farm_id: int, visit_id: int, today: date) -> dict | None:
         return None
     meta, existing = got
     return {"visit": meta, "values": form_values(existing, today), "empty": not existing,
-            "extra_keys": sorted(k for k in existing if k not in FIELDS)}
+            "extra_keys": sorted(k for k in existing if k not in FIELDS and k != FORM_KEY)}
 
 
-def blank(today: date) -> dict:
-    return {"visit": None, "values": form_values({}, today), "empty": True, "extra_keys": []}
+def blank(today: date, farm: dict | None = None) -> dict:
+    """새 조사표. farm({name, code, region})의 이름·번호·지역만 미리 채운다. 등록 지역이 양식에 없으면 비워 둔다(예전엔 늘 '대구'였다)."""
+    start = {}
+    if farm:
+        start = {"memberName": farm.get("name") or "", "memberId": farm.get("code") or ""}
+        if farm.get("region") in REGIONS:
+            start["region"] = farm["region"]
+    return {"visit": None, "values": form_values(start, today), "empty": True, "extra_keys": []}
+
+
+def not_applicable(values: dict) -> set:
+    """사육형태에 맞지 않아 묻지 않는 칸."""
+    kind = values.get("breedingType")
+    return {k for k, f in FIELDS.items() if kind and kind in f.get("hide_for", ())}
 
 
 # ---------------------------------------------------------------- 저장
@@ -272,6 +304,8 @@ def clean(values: dict) -> dict:
                 out[key] = date.fromisoformat(str(v)).isoformat()
             except ValueError:
                 raise SurveyError("조사일자를 YYYY-MM-DD 형식으로 넣어주세요.") from None
+        elif kind in ("int", "float") and v in (None, ""):
+            out[key] = None                                    # 미조사
         elif kind in ("int", "float"):
             try:
                 n = float(v)
@@ -279,6 +313,10 @@ def clean(values: dict) -> dict:
                 raise SurveyError(f"'{f['label']}'에는 숫자를 넣어주세요.") from None
             if math.isnan(n) or math.isinf(n) or abs(n) > 1e7:
                 raise SurveyError(f"'{f['label']}' 값이 너무 크거나 잘못되었습니다.")
+            if key not in WEATHER_FIELDS and n < 0:
+                raise SurveyError(f"'{f['label']}'에는 0 이상의 숫자를 넣어주세요.")
+            if n > f.get("max", 1e7):
+                raise SurveyError(f"'{f['label']}' 값은 {f['max']} 이하여야 합니다.")
             if kind == "int" and n != int(n):
                 raise SurveyError(f"'{f['label']}'에는 정수를 넣어주세요.")
             out[key] = int(n) if kind == "int" else n
@@ -306,13 +344,21 @@ def clean(values: dict) -> dict:
 
 
 def merge(existing: dict, cleaned: dict) -> dict:
-    """기존 앱: 선택 안 함(None)은 원래 값('' 포함)으로 되돌리고, 양식에 없는 키는 남긴다."""
-    kept = {k: (existing.get(k, "") if v is None else v) for k, v in cleaned.items()}
-    return {**existing, **kept}
+    """선택 안 함(None): 원래 값이 양식 선택지에 있던 것이면 지우고(''), 선택지에 없는 옛 값이면 그대로 둔다.
+    숫자의 빈칸은 None(미조사). 양식에 없는 키는 남긴다."""
+    def keep(k, v):
+        if v is not None or FIELDS[k]["kind"] in ("int", "float"):
+            return v
+        old = existing.get(k, "")
+        return "" if old in FIELDS[k]["options"] else old
+    return {**existing, **{k: keep(k, v) for k, v in cleaned.items()}}
 
 
 def create(conn, farm_id: int, values: dict) -> dict:
     s = merge({}, clean(values))
+    for k in not_applicable(s):                            # 사육형태에 맞지 않는 칸은 미조사로
+        s[k] = None if FIELDS[k]["kind"] in ("int", "float") else ""
+    s[FORM_KEY] = FORM_VERSION
     try:
         v_no = conn.execute("SELECT COALESCE(MAX(visit_number), 0) + 1 FROM visits WHERE farm_id = ?", (farm_id,)).fetchone()[0]
         v_id = conn.execute("INSERT INTO visits (farm_id, visit_number, visit_date, consultant_name) VALUES (?, ?, ?, ?) RETURNING id",
@@ -333,6 +379,8 @@ def update(conn, farm_id: int, visit_id: int, values: dict) -> dict | None:
         return None
     meta, existing = got
     s = merge(existing, clean(values))
+    s = {k: v for k, v in s.items() if k in existing or v not in (None, "")}  # 나중에 생긴 칸을 비워 두면 덧붙이지 않는다
+    s.update({k: existing[k] for k in not_applicable(s) if k in existing})   # 화면에 안 보인 칸은 건드리지 않는다
     try:
         conn.execute("UPDATE visits SET visit_date = ?, consultant_name = ? WHERE id = ?", (s["visitDate"], s["investigator"], visit_id))
         conn.execute("""INSERT INTO field_surveys (visit_id, survey_data) VALUES (?, ?)

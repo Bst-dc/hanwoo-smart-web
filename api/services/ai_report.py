@@ -168,7 +168,7 @@ FEED_RULES = (
 )
 
 
-def build_request(farm_name: str, gdata: dict, survey: dict, kb: str, notes: str = "", feed: dict | None = None) -> tuple[list, str]:
+def build_request(gdata: dict, survey: dict, kb: str, notes: str = "", feed: dict | None = None) -> tuple[list, str]:
     """(system 블록, user 프롬프트). 문구는 기존 앱과 같다. notes 는 전문자료(kb)가 있을 때만 별도 캐시 블록으로 덧붙인다.
     feed = {"program": 프로그램 표 글, "comparison": 단계별 비교 dict} 이면 두 모드 모두 사료 급여를 대구축협 프로그램 기준으로 쓴다."""
     system_prompt = (
@@ -176,7 +176,10 @@ def build_request(farm_name: str, gdata: dict, survey: dict, kb: str, notes: str
         "농가의 최근 3개년 출하성적(정량 데이터)과 현장 방문 사양관리 실태(정성 데이터)를 종합 분석하여 "
         "'진단 → 원인 → 처방 → 액션플랜' 흐름의 7단 구성 맞춤형 컨설팅 리포트를 마크다운으로 작성하세요. "
         "농가가 거세우와 암소를 함께 출하하는 경우 두 성별의 데이터가 각각 주어지니 반드시 성별을 구분해서 분석하고, "
-        "한 성별 데이터만 주어졌다면 그 성별만 다루고 없는 성별을 언급하지 마세요."
+        "한 성별 데이터만 주어졌다면 그 성별만 다루고 없는 성별을 언급하지 마세요. "
+        f"개인정보 보호를 위해 농가 이름과 컨설턴트 이름은 {report_data.FARM_TOKEN}, {report_data.CONSULTANT_TOKEN} 표시로 주어집니다. "
+        "리포트에서 이름이 필요한 자리에는 이 표시를 글자 그대로(중괄호까지) 쓰고, 실제 이름을 추측하지 마세요. "
+        "현장조사의 '조사하지_않은_항목'은 확인하지 못한 것입니다. 좋다·나쁘다 판정하지 말고 필요하면 '다음 방문 때 확인'으로 적으세요."
     )
     if kb:
         system_prompt += (
@@ -205,9 +208,9 @@ def build_request(farm_name: str, gdata: dict, survey: dict, kb: str, notes: str
 
     gender_blocks = "\n\n".join(
         f"### {glabel} 출하성적\n"
-        f"[출하성적 종합 통계 (전체 기간 통합 평균)]:\n{json.dumps(gd['shipment_stats'], ensure_ascii=False, indent=2)}\n\n"
+        f"[출하성적 종합 통계 (농가의 전체 기간 통합 평균 — 전국 값과 직접 비교하지 말 것)]:\n{json.dumps(gd['shipment_stats'], ensure_ascii=False, indent=2)}\n\n"
         f"[연도별 출하성적 추이 및 등급 전체 분포 (전국 평균 대비, 연도 오름차순)]:\n{json.dumps(gd['yearly_breakdown'], ensure_ascii=False, indent=2)}\n\n"
-        f"[수익성 분석 (전국 평균 대비 손익, \"계산_방식\" 필드에 실측치인지 추정치인지 명시됨)]:\n{json.dumps(gd['profit_data'], ensure_ascii=False, indent=2)}"
+        f"[수익성 분석 (\"비교_연도\" 한 해의 농가와 같은 해 전국 비교, 추정치)]:\n{json.dumps(gd['profit_data'], ensure_ascii=False, indent=2)}"
         + (f"\n\n[놓친 돈·개월령 구간 분석 (경락단가 × 도체중으로 추정한 값, 코드가 계산함)]:\n{json.dumps(gd['loss_data'], ensure_ascii=False, indent=2)}"
            if gd.get("loss_data") else "")
         for glabel, gd in gdata.items()
@@ -218,7 +221,8 @@ def build_request(farm_name: str, gdata: dict, survey: dict, kb: str, notes: str
     source_item7 = ("대구축협 고급육생산프로그램, 농촌진흥청 국립축산과학원 사양표준 인용" if feed
                     else "농촌진흥청 국립축산과학원 사양표준 인용")
     prompt = f"""
-[농가명]: {farm_name}
+[농가명]: {report_data.FARM_TOKEN}
+[컨설턴트]: {report_data.CONSULTANT_TOKEN}
 
 [출하 성별]: {", ".join(gdata.keys()) if gdata else "없음"}
 
@@ -231,8 +235,8 @@ def build_request(farm_name: str, gdata: dict, survey: dict, kb: str, notes: str
 농장주가 이해하기 쉽고 현장에서 즉시 적용할 수 있도록 아래 목차에 맞추어 작성해 주세요:
 # 1. 📋 종합 컨설팅 개요 배너 (농가명, 조사일, 컨설턴트, 핵심 평가)
 # 2. ⚡ 핵심 진단 요약 (30초 요약 카드 3~4개: 성적 및 현장조사 핵심 이슈)
-# 3. 📊 출하성적 전국 비교 및 수익성 임팩트 — 위 성별별 [연도별 출하성적 추이 및 등급 전체 분포] 데이터를 근거로 성별마다 연도별 표를 만들어 도체중·BMS·등지방·단면적 추이와, 1++/1+/1/2/3 등 육질등급·A/B/C 육량등급 전체 분포 변화를 전국 평균과 비교하세요. 두당/연간 수익 격차는 각 성별 [수익성 분석] 데이터의 값을 그대로 인용하고, "계산_방식"이 추정치라면 반드시 "~로 추정됩니다"처럼 추정임을 밝히세요. 해당 데이터에 없는 연도·수치·성별은 만들어내지 말고 언급하지 마세요. [놓친 돈·개월령 구간 분석]이 있으면 "BMS보다 낮게 판정된 개체"와 "BMS 한 단계만 오르면 등급이 오르는 개체"의 추정 금액, 육량등급 C(과비) 비율, 개월령 구간별 추정 매출과 월당 증가분을 근거로 출하 시점과 비육 관리를 진단하세요. 이 금액은 모두 추정이며 사료비를 뺀 값이 아니므로, 월당 증가분이 농가의 월 사료비보다 작으면 더 키워 손해라는 식으로 조건을 달아 설명하고, 표본이 적다고 표시된 구간은 해석하지 마세요. 해당 데이터에 없는 수치는 만들어내지 마세요.
-# 4. 🔍 현장 사양관리 및 축사환경 실태 진단 (우방밀도, 환기, 성장단계별 사료 급여를 [양호/보통/미흡] 배지로 판정{feed_item4})
+# 3. 📊 출하성적 전국 비교 및 수익성 임팩트 — 위 성별별 [연도별 출하성적 추이 및 등급 전체 분포] 데이터를 근거로 성별마다 연도별 표를 만들어 도체중·BMS·등지방·단면적 추이와, 1++/1+/1/2/3 등 육질등급·A/B/C 육량등급 전체 분포 변화를 전국 평균과 비교하세요. 연도별 두수(head_count)가 5두 미만인 해는 우수·미흡을 단정하지 마세요. 두당/연간 수익 격차는 각 성별 [수익성 분석] 데이터의 값을 그대로 인용하고, "계산_방식"이 추정치라면 반드시 "~로 추정됩니다"처럼 추정임을 밝히세요. 해당 데이터에 없는 연도·수치·성별은 만들어내지 말고 언급하지 마세요. [놓친 돈·개월령 구간 분석]이 있으면 "BMS보다 낮게 판정된 개체"와 "BMS 한 단계만 오르면 등급이 오르는 개체"의 추정 금액, 육량등급 C(과비) 비율, 개월령 구간별 추정 매출과 월당 증가분을 근거로 출하 시점과 비육 관리를 진단하세요. 이 금액은 모두 추정이며 사료비를 뺀 값이 아니므로, 월당 증가분이 농가의 월 사료비보다 작으면 더 키워 손해라는 식으로 조건을 달아 설명하고, 표본이 적다고 표시된 구간은 해석하지 마세요. 해당 데이터에 없는 수치는 만들어내지 마세요.
+# 4. 🔍 현장 사양관리 및 축사환경 실태 진단 (우방밀도, 환기, 성장단계별 사료 급여를 [양호/보통/미흡] 배지로 판정하고, 조사하지 않은 항목은 [미조사]로 표시{feed_item4})
 # 5. 💡 문제별 원인 분석 및 개선 처방 (1:1 매칭: [문제 현상] → [근본 원인] → [정밀 처방])
 # 6. 🚀 실행 우선순위 로드맵 (1단계 즉시조치 1~2주, 2단계 기반구축 1~3개월, 3단계 성적개선 6개월~)
 # 7. 📌 안내 및 출처 ({source_item7} 및 축협 담당자 협의 권장 면책 문구)
@@ -395,11 +399,33 @@ def _feed(visit: dict | None) -> dict | None:
         if not prog:
             return None
         survey = (visit or {}).get("survey_data")
+        if isinstance(survey, dict) and survey.get("breedingType") in ("암소번식", "비육전문(암)"):
+            return None                                    # 거세우 비육 프로그램이라 거세우를 키우지 않는 농가에는 넣지 않는다
         fm = survey.get("feed_matrix") if isinstance(survey, dict) else None
         return {"program": feed_program.program_text(prog), "comparison": feed_program.compare(prog, fm)}
     except Exception:
         log.exception("사료 프로그램 비교 실패 — 프로그램 없이 리포트를 만듭니다")
         return None
+
+
+_TOKEN_RE = re.compile(r"\{\{\s*(농가명|컨설턴트)\s*\}\}")
+
+
+def fill_names(text: str, farm: str, consultant: str, final: bool = False) -> str:
+    """AI 가 쓴 표시를 실제 이름으로 바꾼다. 쓰는 중(final=False)이면 아직 다 안 온 끝의 '{{…' 는 다음 조각까지 보류한다."""
+    if not final:
+        cut = text.rfind("{")
+        if cut > 0 and text[cut - 1] == "{":
+            cut -= 1
+        if cut >= 0 and "}}" not in text[cut:] and len(text) - cut < 20:
+            text = text[:cut]
+    return _TOKEN_RE.sub(lambda m: farm if m.group(1) == "농가명" else consultant, text)
+
+
+def _hide_names(text: str, names: list[str]) -> str:
+    for n in names:
+        text = text.replace(n, "(다른 농가)")
+    return text
 
 
 def _run(job, stream_fn, connect):
@@ -415,14 +441,24 @@ def _run(job, stream_fn, connect):
             kb, notes = knowledge()
             if not kb:
                 raise ReportError("전문자료를 불러오지 못했습니다. '일반 리포트'로 만들거나 잠시 후 다시 시도해주세요.")
-        system, prompt = build_request(job["farm"], gdata, report_data.survey_for_prompt(visit), kb, notes, _feed(visit))
+            notes = _hide_names(notes, report_data.farm_names(conn))
+        # 외부로 나가는 글에서 이름·번호·연락처를 뺀다. 이름은 받은 글에 서버가 채운다.
+        redact = report_data.redactor(conn, job["farm_id"], visit)
+        feed = _feed(visit)
+        if feed:
+            feed = {**feed, "comparison": redact(feed["comparison"])}
+        system, prompt = build_request(gdata, report_data.survey_for_prompt(visit, redact), kb, notes, feed)
+        consultant = (visit or {}).get("consultant_name") or "담당 컨설턴트"
+        raw = {"text": ""}
         job["step"] = "Claude 가 작성 중"
         log.info("AI 리포트 시작: 농가 %s, %s", job["farm_id"], job["mode"])
 
         def on_text(t):
-            job["text"] += t
+            raw["text"] += t
+            job["text"] = fill_names(raw["text"], job["farm"], consultant)
             job["updated"] = time.time()
         stop = stream_fn(system, prompt, on_text, lambda: job["cancel"])
+        job["text"] = fill_names(raw["text"], job["farm"], consultant, final=True)
         if stop == "cancelled":
             return _finish(job, "cancelled", step="취소됨 (저장하지 않음)")
         if stop == "max_tokens":

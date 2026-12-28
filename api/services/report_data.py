@@ -7,22 +7,36 @@
 """
 import json
 import logging
-import time
-import xml.etree.ElementTree as ET
+import re
 from datetime import date
 
 import pandas as pd
 
 from .. import national_stats
-from . import ekape
 from . import loss_analysis
+from . import price_compare
 from . import surveys
 
 log = logging.getLogger("consulting.report_data")
 
 YEAR_SPAN = 4                                          # 올해 포함 최근 몇 개 연도를 리포트에 넣는가 (기존 앱 PRINT_REPORT_YEARS 는 2023~2026 고정이었다)
 GENDERS = [("거세", "거세우"), ("암", "암소")]
-EUMSEONG_PRICES_2025 = {"1++": 23038, "1+": 19590, "1": 18165, "2": 14969, "3": 12735, "등외": 10000}
+
+# AI(외부 서비스)로 보내지 않는 조사 칸. 이름은 대신 표시(FARM_TOKEN 등)를 보내고 리포트를 받은 뒤 서버에서 채운다.
+PRIVATE_KEYS = {"investigator", "memberName", "memberId"}
+FARM_TOKEN, CONSULTANT_TOKEN = "{{농가명}}", "{{컨설턴트}}"
+# 엑셀에서 옮긴 추가 항목(_extra) 중 AI 에 보내는 것. 여기 없는 키는 보내지 않는다.
+EXTRA_LABELS = {
+    "waterSource": "급수원", "waterCleaningCycleDays": "물통 청소 주기(일)", "waterTroughHygiene": "물통 위생",
+    "barnDisinfectMonthly": "축사 소독(회/월)", "separateCalvingBarn": "분만우사 분리", "restockMethod": "입식 방법",
+    "calfBirthCount": "송아지 생산 두수", "estrusMethod": "발정 확인 방법", "firstBreedingAge": "초종부 월령",
+    "conceptionRate": "수태율(%)", "semenCriteria": "정액 선택 기준", "vaccineProgram": "백신 프로그램",
+    "footBath": "발판 소독", "vehicleDisinfect": "차량 소독", "accessControl": "출입 통제", "quarantineDays": "입식 격리(일)",
+    "abortionRate": "유산율(%)", "bulkBinQty": "벌크빈 수", "autoFeederLines": "자동급이 라인 수",
+}
+# 예전 양식(_form 표시 없음)은 안 적어도 0 이 저장됐다. 이 칸들의 0 은 사실로 보내지 않는다.
+OLD_ZERO_UNKNOWN = {"castrationAge", "dewormingCount", "feedFrequency", "countCow", "countSteer", "countGrowing", "countCalf",
+                    "countOptimal", "calvingInterval", "mortalityRate", "weaningAge"}
 
 SURVEY_FIELD_LABELS = {
     "investigator": "조사자 성명", "visitDate": "조사일자",
@@ -46,6 +60,8 @@ SURVEY_FIELD_LABELS = {
     "aiMethod": "인공수정 방법", "calvingInterval": "평균 분만간격(개월)", "mortalityRate": "최근 1년 폐사율(%)",
     "weaningAge": "송아지 이유 월령", "artificialRearing": "인공포유 여부",
     "consultingNotes": "현장 점검 소견 및 컨설팅사항",
+    "finisherFeedKg": "비육후기 배합사료량(한 마리, 하루)", "finisherForage": "비육후기 조사료", "ventilation": "환기·송풍팬",
+    "headsPerPen": "비육우방 한 칸 두수", "calfSource": "밑소 구입처", "ultrasound": "출하 전 초음파 선별",
 }
 
 STATS_SQL = """
@@ -60,12 +76,6 @@ SELECT
     ROUND(SUM(CASE WHEN grade_yield = 'C' THEN 1 ELSE 0 END)*100.0/COUNT(id), 1) as rate_c_grade
 FROM shipment_records WHERE farm_id = ? AND gender = ?
 """
-
-
-def relabel(d):
-    if not isinstance(d, dict):
-        return d
-    return {SURVEY_FIELD_LABELS.get(k, k): v for k, v in d.items()}
 
 
 def _frame(conn, sql, params) -> pd.DataFrame:
@@ -116,76 +126,51 @@ def yearly_breakdown(conn, farm_id, gender, stats, years=None) -> list[dict]:
     return out
 
 
-# 음성공판장(도축장 0905) 등급별 경락단가 — 축평원 조회, 연도별 24시간 캐시 (실패는 캐시하지 않음)
-_price_cache: dict = {}
+def revenue_pair(grades: list, farm_weight, nat_grade: dict | None, nat_weight, table: dict):
+    """(농가 두당 추정 매출, 전국 두당 추정 매출). 둘 다 '평균 도체중 × 등급 비율로 섞은 kg당 단가'이고 같은 단가표를 쓴다.
+    전국 등급 비율의 합이 100% 에 못 미치는 몫은 등외로 본다(농가 쪽도 등외를 넣으므로)."""
+    known = [table.get("등외" if g in ("D", None, "") else g) for g in grades]
+    known = [p for p in known if p is not None]
+    farm = float(farm_weight) * sum(known) / len(known) if farm_weight is not None and known else None
+    nat = None
+    shares = {g: float(p) for g, p in (nat_grade or {}).items() if g in table and p is not None}
+    if nat_weight is not None and shares:
+        rest = max(0.0, 100.0 - sum(shares.values()))
+        nat = float(nat_weight) * (sum(table[g] * p for g, p in shares.items()) + table["등외"] * rest) / 100
+    return farm, nat
 
 
-def eumseong_prices(year, get=None):
-    key = ekape.api_key()
-    if not key or not year:
-        return None
-    hit = _price_cache.get(year)
-    if hit and time.time() - hit[0] < 86400:
-        return hit[1]
-    try:
-        url = (f"{ekape.EKAPE_HOST}/openapi-data/service/user/grade/auct/cattle"
-               f"?startYmd={year}0101&endYmd={year}1231&qgradeYn=Y&ServiceKey={key}")
-        xml = get(url) if get else ekape._http_get(url, timeout=8)     # 중계가 있으면 중계로
-        grade_map = {"1++": "1++", "1+": "1+", "1": "1", "2": "2", "3": "3", "D": "등외"}
-        prices = {}
-        for item in ET.fromstring(xml).findall(".//item"):
-            grade = grade_map.get(item.findtext("gradeNm"))
-            try:
-                amt, cnt = float(item.findtext("c_0905Amt")), int(item.findtext("c_0905Cnt"))
-            except (TypeError, ValueError):
-                continue
-            if grade and cnt > 0:
-                prices[grade] = amt
-    except Exception as e:
-        log.warning("음성공판장 경락단가 조회 실패 (%s년): %s", year, e)
-        return None
-    if prices:
-        _price_cache[year] = (time.time(), prices)
-    return prices or None
+SMALL_N = 5
 
 
 def profit_estimate(conn, farm_id, gender, stats, prices=None) -> dict:
-    """기존 앱 build_ai_report_profit_estimate 와 같다. prices 를 주면 축평원을 묻지 않는다(시험용)."""
-    df = _frame(conn, "SELECT carcass_weight, grade_quality, price_per_kg, total_price FROM shipment_records WHERE farm_id = ? AND gender = ?",
+    """전국과의 두당 추정 매출 차이. 농가와 전국을 '같은 해'로 비교한다(2026-12-28 — 예전에는 농가 전 기간 평균과 전국 최신 해를 비교했다).
+    비교 연도는 농가 출하가 있고 전국 값도 있는 가장 최근 해. prices 를 주면 축평원을 묻지 않는다(시험용)."""
+    df = _frame(conn, "SELECT slaughter_year, carcass_weight, grade_quality, total_price FROM shipment_records WHERE farm_id = ? AND gender = ?",
                 (farm_id, gender))
-    n = len(df)
-    if n == 0:
+    if df.empty:
         return {}
-    nat_year = national_stats.latest_year(stats, gender)
     nat = stats.get(gender, {})
-    nat_w = nat.get("도체중", {}).get(nat_year) if nat_year else None
-    nat_grade = nat.get("grade_quality", {}).get(nat_year, {}) if nat_year else {}
+    years = sorted((int(y) for y in df["slaughter_year"].dropna().unique() if nat.get("도체중", {}).get(int(y)) is not None), reverse=True)
+    if not years:
+        return {"계산_방식": "전국 값이 있는 해의 출하가 없어 비교하지 않음", "head_count": len(df)}
+    year = years[0]
+    df = df[df["slaughter_year"] == year]
+    n = len(df)
     farm_w = _r1(df["carcass_weight"].mean()) if df["carcass_weight"].notna().any() else None
-
-    live = prices if prices is not None else eumseong_prices(nat_year)
-    if live:
-        table = {**EUMSEONG_PRICES_2025, **live}
-        basis = f"음성공판장(도축장코드 0905) {nat_year}년 육질등급별 실시간 경락단가 (축평원 OpenAPI)"
-    else:
-        table = EUMSEONG_PRICES_2025
-        basis = "음성공판장 2025년 육질등급별 낙찰가 (EUMSEONG_PRICES_2025 고정값, 실시간 API 조회 실패로 대체 사용)"
-
+    nat_w = nat["도체중"][year]
+    table, basis = loss_analysis.price_table(year, prices, gender)
+    grades = [None if pd.isna(g) else g for g in df["grade_quality"]]
+    farm_rev, nat_rev = revenue_pair(grades, farm_w, nat.get("grade_quality", {}).get(year), nat_w, table)
+    out = {"계산_방식": "농가와 전국 모두 평균 도체중 × 등급 비율로 섞은 kg당 단가로 추정(실제 정산액이 아님)", "가격_기준": basis,
+           "비교_연도": year, "head_count": n}
+    if n < SMALL_N:
+        out["주의"] = f"출하 {n}두로 적어 한두 마리에 크게 흔들림. 손익을 단정하지 말 것"
     real = df[df["total_price"].notna() & (df["total_price"] > 0)]
-    if len(real) >= max(3, n * 0.5):
-        farm_rev = real["total_price"].mean()
-        method = "실측 두당 정산액(shipment_records.total_price) 평균"
-    else:
-        counts = df["grade_quality"].value_counts()
-        per_kg = sum(table.get(g, table["등외"]) * c for g, c in counts.items()) / n
-        farm_rev = (farm_w * per_kg) if (farm_w and per_kg) else None
-        method = f"{basis} × 농가 등급분포 가중평균 추정 (실제 두당 정산액 데이터 없음)"
-
-    nat_rev = None
-    if nat_w and nat_grade:
-        nat_per_kg = sum(table[g] * (p / 100.0) for g, p in nat_grade.items() if g in table)
-        nat_rev = nat_w * nat_per_kg if nat_per_kg else None
-
-    out = {"계산_방식": method, "가격_기준": basis, "national_base_year": nat_year, "head_count": n}
+    if len(real):
+        out["실제_정산액_참고"] = {"두수": len(real), "두당_평균원": int(round(real["total_price"].mean()))}
+    if farm_w is not None:
+        out["diff_weight_per_head_kg"] = round(farm_w - float(nat_w), 1)
     if farm_rev is not None and nat_rev is not None:
         diff = round(farm_rev - nat_rev)
         out.update({"farm_revenue_per_head_est": int(round(farm_rev)), "national_revenue_per_head_est": int(round(nat_rev)),
@@ -202,27 +187,29 @@ def gender_data(conn, farm_id, stats, prices=None, years=None) -> dict:
         s = {k: row[i] for i, k in enumerate(["total_count", "avg_weight", "avg_bms", "avg_backfat", "avg_ribeye",
                                                "avg_month_age", "rate_1plus_above", "rate_c_grade"])}
         profit = profit_estimate(conn, farm_id, gkey, stats, prices)
-        ny = national_stats.latest_year(stats, gkey)
-        nat_w = stats.get(gkey, {}).get("도체중", {}).get(ny) if ny else None
-        if s["avg_weight"] is not None and nat_w:
-            profit["diff_weight_per_head_kg"] = round(s["avg_weight"] - nat_w, 1)
         try:
-            loss = loss_analysis.for_prompt(loss_analysis.build(conn, farm_id, gkey, None, prices))
+            loss = loss_analysis.for_prompt(loss_analysis.build(conn, farm_id, gkey, None, prices, years=years or report_years()))
         except Exception as e:                   # noqa: BLE001 - 보조 분석이 실패해도 리포트는 만든다
             log.warning("놓친 돈 분석 실패 (%s)", type(e).__name__)
             loss = {}
+        try:
+            pc = price_compare.build(conn, farm_id, gkey)
+            if pc:
+                loss["받은단가_대_출하월_전국평균_원per_kg"] = {k: pc[k] for k in ("total", "by_year", "by_band")}
+        except Exception as e:                   # noqa: BLE001
+            log.warning("수취 단가 비교 실패 (%s)", type(e).__name__)
         out[glabel] = {"shipment_stats": s, "yearly_breakdown": yearly_breakdown(conn, farm_id, gkey, stats, years), "profit_data": profit,
                        "loss_data": loss}
     return out
 
 
 def last_visit(conn, farm_id) -> dict | None:
-    r = conn.execute("""SELECT v.id, v.visit_number, v.visit_date, s.survey_data, s.consult_notes
+    r = conn.execute("""SELECT v.id, v.visit_number, v.visit_date, s.survey_data, s.consult_notes, v.consultant_name
                         FROM visits v LEFT JOIN field_surveys s ON s.visit_id = v.id
                         WHERE v.farm_id = ? ORDER BY v.visit_number DESC LIMIT 1""", (farm_id,)).fetchone()
     if r is None:
         return None
-    d = {"id": r[0], "visit_number": r[1], "visit_date": r[2], "survey_data": r[3], "consult_notes": r[4]}
+    d = {"id": r[0], "visit_number": r[1], "visit_date": r[2], "survey_data": r[3], "consult_notes": r[4], "consultant_name": r[5]}
     if isinstance(d["survey_data"], str):
         try:
             d["survey_data"] = json.loads(d["survey_data"])
@@ -231,16 +218,78 @@ def last_visit(conn, farm_id) -> dict | None:
     return d
 
 
-def survey_for_prompt(visit: dict | None) -> dict:
+_PHONE = re.compile(r"(?<!\d)0\d{1,2}[-. ]?\d{3,4}[-. ]?\d{4}(?!\d)")
+_ANIMAL = re.compile(r"(?<!\d)002[ -]?\d{4}[ -]?\d{4}[ -]?\d(?!\d)")
+_JUMIN = re.compile(r"(?<!\d)\d{6}-[1-4]\d{6}(?!\d)")
+
+
+def redactor(conn, farm_id: int, visit: dict | None):
+    """글 속의 이 농가 이름·번호·연락처·주소와 조사자 이름을 표시로 바꾸는 함수. dict·list 안의 글자도 모두 바꾼다."""
+    r = conn.execute("SELECT farm_name, owner_name, farm_code, phone, address FROM farms WHERE id = ?", (farm_id,)).fetchone()
+    raw = (visit or {}).get("survey_data")
+    raw = raw if isinstance(raw, dict) else {}
+    pairs = []
+    if r:
+        pairs += [(r[0], FARM_TOKEN), (r[1], FARM_TOKEN), (r[2], "(번호 삭제)"), (r[3], "(연락처 삭제)"), (r[4], "(주소 삭제)")]
+    pairs += [(raw.get("memberName"), FARM_TOKEN), (raw.get("memberId"), "(번호 삭제)"),
+              (raw.get("investigator"), CONSULTANT_TOKEN), ((visit or {}).get("consultant_name"), CONSULTANT_TOKEN)]
+    # '컨설턴트 홍길동' 으로 적힌 조사자는 이름만 따로 적힌 곳도 지운다
+    pairs += [(str(a).split()[-1], b) for a, b in pairs if a and b == CONSULTANT_TOKEN and len(str(a).split()) > 1]
+    # 두 글자 이상만, 긴 것부터. 한 번에 훑어 바꿔 이미 바꾼 표시를 다시 건드리지 않는다.
+    table = {str(a).strip(): b for a, b in reversed(pairs) if a and len(str(a).strip()) >= 2}
+    names = re.compile("|".join(re.escape(a) for a in sorted(table, key=len, reverse=True))) if table else None
+
+    def fix(v):
+        if isinstance(v, dict):
+            return {k: fix(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [fix(x) for x in v]
+        if not isinstance(v, str):
+            return v
+        if names:
+            v = names.sub(lambda m: table[m.group(0)], v)
+        return _PHONE.sub("(연락처 삭제)", _ANIMAL.sub("(개체번호 삭제)", _JUMIN.sub("(번호 삭제)", v)))
+    return fix
+
+
+def farm_names(conn) -> list[str]:
+    """등록된 농가·대표자 이름(세 글자 이상). 컨설턴트 노트에 적힌 다른 농가 이름을 지울 때 쓴다."""
+    names = {str(x).strip() for r in conn.execute("SELECT farm_name, owner_name FROM farms").fetchall() for x in (r[0], r[1]) if x}
+    return sorted((n for n in names if len(n) >= 3), key=lambda n: (-len(n), n))
+
+
+def _empty(v) -> bool:
+    return v is None or v == "" or (isinstance(v, dict) and all(_empty(x) for x in v.values()))
+
+
+def survey_for_prompt(visit: dict | None, redact=None) -> dict:
+    """AI 에 보낼 조사표. 양식에 있는 칸만 보내고(모르는 키는 버림) 이름·번호는 뺀다.
+    안 적은 칸은 값 대신 '조사하지_않은_항목' 목록으로 알려, AI 가 빈칸을 사실로 읽지 않게 한다."""
     if not visit:
         return {}
-    d = dict(visit)
-    raw = d.get("survey_data")
-    d["survey_data"] = relabel(raw)
-    out = relabel(d)
-    hist = (surveys.weather_history().get(raw.get("region")) if isinstance(raw, dict) else None)
-    if hist:   # 조사표에 저장된 날씨는 한 해(기준 연도) 값이라, 그 지역의 최근 3년 연도별 값을 함께 준다
+    raw = visit.get("survey_data")
+    raw = raw if isinstance(raw, dict) else {}
+    old_form = surveys.FORM_KEY not in raw
+    skip = PRIVATE_KEYS | surveys.not_applicable(raw)
+    known, missing = {}, []
+    for k in surveys.FIELDS:
+        if k in skip or k in surveys.WEATHER_FIELDS:       # 날씨는 아래 3년 표로 준다
+            continue
+        v = raw.get(k)
+        if k == "feed_matrix" and isinstance(v, dict):
+            v = {st: {r: x for r, x in col.items() if not _empty(x)} for st, col in v.items() if isinstance(col, dict) and not _empty(col)}
+        if _empty(v) or (old_form and k in OLD_ZERO_UNKNOWN and v == 0):
+            missing.append(SURVEY_FIELD_LABELS[k])
+        else:
+            known[SURVEY_FIELD_LABELS[k]] = v
+    extra = raw.get("_extra") if isinstance(raw.get("_extra"), dict) else {}
+    known.update({lab: extra[k] for k, lab in EXTRA_LABELS.items() if not _empty(extra.get(k)) and extra.get(k) not in (0, "0")})
+    if not _empty(visit.get("consult_notes")):
+        known["예전 컨설팅 기록"] = visit["consult_notes"]
+    out = {"방문회차": visit.get("visit_number"), "조사일자": visit.get("visit_date"), "조사한_항목": known, "조사하지_않은_항목": missing}
+    hist = surveys.weather_history().get(raw.get("region"))
+    if hist:   # 조사표에 저장된 날씨는 한 해(기준 연도) 값이라, 그 지역의 최근 3년 연도별 값을 대신 준다
         label = {"avgTemp": "연평균기온(℃)", "highTemp": "최고기온(℃)", "lowTemp": "최저기온(℃)",
                  "precip": "연강수량(mm)", "humid": "평균상대습도(%)", "wind": "평균풍속(m/s)"}
         out["지역 최근 3년 날씨(연도별)"] = {f"{y}년": {label[k]: v for k, v in vals.items()} for y, vals in hist.items() if vals}
-    return out
+    return redact(out) if redact else out

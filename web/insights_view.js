@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=1c16951183";
+import { esc } from "./api.js?v=946c1aa440";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -81,7 +81,7 @@ function byYear(list) {
       ${y.quality.map((q) => `<td>${y.n ? `<b>${pc(q.rate)}</b>` : "-"}<br><small style="color:#6b7280">${pc(q.national)}</small></td>`).join("")}
       <td>${y.n ? `<b>${pc(y.q1plus)}</b>` : "-"}<br><small style="color:#6b7280">${pc(y.nat_q1plus)}</small></td></tr>`).join("");
   return `<h4 style="margin-top:14px">연도별 육질등급 비율 <small>(윗줄 농가, 아랫줄 그 해 전국)</small></h4>
-    <table><thead><tr><th scope="col">연도</th>${list[0].quality.map((q) => `<th scope="col">${esc(q.grade)}</th>`).join("")}<th scope="col">1+ 이상</th></tr></thead><tbody>${rows}</tbody></table>`;
+    <div style="overflow-x:auto"><table><thead><tr><th scope="col">연도</th>${list[0].quality.map((q) => `<th scope="col">${esc(q.grade)}</th>`).join("")}<th scope="col">1+ 이상</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // ── 3. 개체 편차 ───────────────────────────────────────────────
@@ -282,11 +282,11 @@ export function summaryHtml(s, { editable = false } = {}) {
   const ed = editable ? ' contenteditable="true"' : "";
   const kpi = (k) => `<div class="kpi"><div class="t">${esc(k.label)}</div>
       <div class="v">${f1(k.farm)} <small>${esc(k.unit)}</small></div>
-      <div class="s">전국 ${f1(k.national)}${k.diff === null ? "" : ` · <span class="${k.good ? "good" : "bad"}">${sgn(k.diff)} ${k.good ? "▲" : "▼"}</span>`}</div></div>`;
+      <div class="s">전국 ${f1(k.national)}${k.diff === null ? "" : k.good === null ? ` · ${sgn(k.diff)}` : ` · <span class="${k.good ? "good" : "bad"}">${sgn(k.diff)} ${k.good ? "▲" : "▼"}</span>`}</div></div>`;
   const list = (items) => `<ul${ed}>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
   return `<div class="ins">
     <div class="kpis">${s.kpis.map(kpi).join("")}</div>
-    <div class="two"><div><h4>잘된 점</h4>${s.good.length ? list(s.good) : '<p class="note">전국 평균보다 나은 항목이 없습니다.</p>'}</div>
+    <div class="two"><div><h4>잘된 점</h4>${s.good.length ? list(s.good) : '<p class="note">전국 평균보다 뚜렷하게 나은 항목이 없습니다.</p>'}</div>
       <div><h4>보완할 점</h4>${list(s.watch)}</div></div>
-    <p class="note">▲ 전국보다 좋음, ▼ 전국보다 나쁨 (출하월령은 짧을수록 좋음)</p></div>`;
+    <p class="note">▲ 전국보다 좋음, ▼ 전국보다 나쁨 (출하월령은 짧을수록 좋음). 표시가 없으면 비슷하거나 두수가 적어 판정하지 않은 것</p></div>`;
 }

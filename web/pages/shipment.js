@@ -1,11 +1,12 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=1c16951183";
-import { keep, lineChart } from "../charts.js?v=1c16951183";
-import { renderInput } from "./shipment_input.js?v=1c16951183";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=1c16951183";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=1c16951183";
+import { api, card, esc, num, table } from "../api.js?v=946c1aa440";
+import { keep, lineChart } from "../charts.js?v=946c1aa440";
+import { renderInput } from "./shipment_input.js?v=946c1aa440";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=946c1aa440";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=946c1aa440";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
+const NEUTRAL = new Set(["-", "비슷", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
 
@@ -13,7 +14,7 @@ const RECORD_PAGE = 50;
 const filters = { farmId: null, year: "", gender: "", inputOpen: null };
 
 function badge(text) {
-  const tone = text === "-" ? "bg-panel text-muted" : GOOD.has(text) ? "bg-brand-tint text-pos" : "bg-[#FBEDE8] text-neg";
+  const tone = NEUTRAL.has(text) ? "bg-panel text-muted" : GOOD.has(text) ? "bg-brand-tint text-pos" : "bg-[#FBEDE8] text-neg";
   return `<span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${tone}">${esc(text)}</span>`;
 }
 
@@ -26,21 +27,79 @@ function comparisonTable(rows) {
       <td class="py-2.5 px-2 font-semibold whitespace-nowrap">${esc(r.item)}</td>
       <td class="py-2.5 px-2 text-right kpi-value font-semibold whitespace-nowrap">${esc(r.farm)}</td>
       <td class="py-2.5 px-2 text-right kpi-value text-muted whitespace-nowrap">${esc(r.national)}</td>
-      <td class="py-2.5 px-2 text-right kpi-value font-semibold whitespace-nowrap ${r.diff.startsWith("-") ? "text-neg" : "text-ink"}">${esc(r.diff)}</td>
-      <td class="py-2.5 px-2 text-right">${badge(r.diagnosis)}</td></tr>`).join("")}</tbody></table></div>`;
+      <td class="py-2.5 px-2 text-right kpi-value font-semibold whitespace-nowrap ${NEUTRAL.has(r.diagnosis) || GOOD.has(r.diagnosis) ? "text-ink" : "text-neg"}">${esc(r.diff)}</td>
+      <td class="py-2.5 px-2 text-right">${badge(r.diagnosis)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="text-xs text-muted mt-2">'비슷'은 차이가 작아 우연일 수 있는 경우입니다. 출하 두수가 적을수록 '비슷'의 폭이 넓어집니다. 5두 미만이면 판정하지 않습니다.</p>`;
+}
+
+// 전국보다 못한 항목과 함께 볼 마지막 현장조사 기록. 원인을 단정하지 않는다.
+function surveyLinkCard(l) {
+  if (!l) return "";
+  const title = '<h3 class="font-bold">함께 볼 현장조사 기록</h3>';
+  if (!l.visit) return card(`${title}<p class="text-sm text-muted mt-1">현장조사 기록이 없습니다. 조사를 입력하면 전국보다 낮은 항목 옆에 관련 기록을 보여 줍니다.</p>`);
+  const missing = [...new Set(l.items.flatMap((i) => i.missing))];
+  return card(`${title}<p class="text-xs text-muted mb-2">${num(l.visit.number)}차 방문(${esc(l.visit.date)}). 관련 있을 수 있는 기록을 모은 것이며, 원인으로 확인된 것은 아닙니다.</p>
+    ${l.items.filter((i) => i.known.length).map((i) => `<div class="border-t border-line py-2">
+      <div class="text-sm font-semibold">${esc(i.item)} <span class="text-neg text-xs">${esc(i.diagnosis)}</span></div>
+      <dl class="flex flex-wrap gap-x-4 gap-y-1 text-sm mt-1">${i.known.map((k) => `<div><dt class="inline text-muted">${esc(k.label)}</dt> <dd class="inline font-semibold">${esc(k.value)}</dd></div>`).join("")}</dl></div>`).join("")}
+    ${missing.length ? `<p class="text-sm border-t border-line pt-2"><b>다음 방문 때 확인할 것</b> <span class="text-muted">${esc(missing.join(", "))}</span></p>` : ""}`);
+}
+
+// 암소 월령 구간별 성적 — 비교한 해와 최근 3년
+function cowAgeCard(c) {
+  if (!c?.rows?.length) return "";
+  const v = (x) => (x === null || x === undefined ? "-" : Number(x).toFixed(1));
+  const columns = ["구분", "두수", "도체중 (kg)", "BMS", "단면적 (㎠)", "등지방 (mm)", "1+이상 (%)", "월령"];
+  const line = (name, heads, r) => [name, heads, v(r.carcass_weight), v(r.bms), v(r.ribeye), v(r.backfat), v(r.q1plus), v(r.month_age)];
+  const tbl = (rows, nat) => table({ columns, rows: [...(nat ? [line("전국 암소 전체", "-", nat)] : []), ...rows.map((r) => line(r.band, `${num(r.heads)}두`, r))] },
+    { align: { 구분: "left" } });
+  const ys = c.recent_years;
+  return card(`<h4 class="text-sm font-semibold mb-1">${c.year ? `${c.year}년` : "전체"}</h4>${tbl(c.rows, c.national)}
+    ${ys.length > 1 ? `<h4 class="text-sm font-semibold mt-3 mb-1">최근 ${ys.length}년 합산 (${ys[0]}~${ys.at(-1)}년)</h4>${tbl(c.recent)}` : ""}
+    <p class="text-xs text-muted mt-2">36·60개월은 윗구간에 넣었습니다. 전국 통계에는 월령 구분이 없습니다.${c.unknown ? ` 월령이 없는 ${num(c.unknown)}두는 뺐습니다.` : ""} 구간이 5두 미만이면 참고만 하세요.</p>`);
+}
+
+// 성숙도 때문에 등급이 내려간 개체 정리
+function agedSection(a) {
+  if (!a?.count) return "";
+  const rows = a.items.map((i) => [i.animal_no, String(i.year ?? "-"), i.month_age, i.maturity ?? "미확인", i.bms, `${i.expected} → ${i.actual}`, i.weight, won(i.gap)]);
+  return `<details class="mt-3 rounded-2xl bg-white border border-line p-4">
+    <summary class="cursor-pointer font-semibold text-sm">성숙도 때문에 등급이 내려간 개체 ${num(a.count)}두 <span class="font-normal text-muted">(눌러서 펼치기)</span></summary>
+    <p class="text-sm mt-2">${a.bands.map((b) => `${esc(b.label)} <b>${num(b.count)}두</b> (${won(b.gap)})`).join(" · ")}</p>
+    <div class="mt-2">${table({ columns: ["이력번호", "도축연도", "월령", "성숙도", "BMS", "BMS 기준 → 실제", "도체중 (kg)", "참고 차액"], rows }, { align: { 이력번호: "left" } })}</div>
+    <p class="text-xs text-muted mt-2">차액은 BMS 기준 등급을 받았다면의 값으로, 나이에 따른 하향이라 '놓친 돈'에는 넣지 않았습니다. 번식을 마친 암소를 언제 비육해 낼지 정할 때 참고하세요.${a.by_maturity < a.count ? ` 성숙도 '미확인' ${num(a.count - a.by_maturity)}두는 60개월 이상이라 성숙도 때문으로 본 것입니다.` : ""}</p></details>`;
+}
+
+// 실제 받은 단가 대 출하한 달의 전국 평균
+const signed = (v) => `${v > 0 ? "+" : ""}${num(v)}`;
+function priceSection(p) {
+  if (!p) return "";
+  const tone = (v) => (v > 0 ? "text-pos" : v < 0 ? "text-neg" : "text-ink");
+  const t = p.total;
+  const sumTable = (first, list) => table({ columns: [first, "두수", "받은 단가", "그 달 평균", "차이 (원/kg)", "높음/낮음", "차액 합계", "전 등급 평균과"],
+    rows: list.map((r) => [r.label, `${num(r.count)}두`, num(r.price), num(r.average), signed(r.diff), `${r.above} / ${r.below}`, won(r.diff_total), signed(r.vs_all)]) },
+    { align: { [first]: "left" } });
+  const animals = (title, list) => list.length ? `<h4 class="text-sm font-semibold mt-3 mb-1">${title}</h4>${table({ columns: ["이력번호", "출하월", "월령", "등급", "받은 단가", "그 달 평균", "차이 (원/kg)", "차액"],
+    rows: list.map((i) => [i.animal_no, i.month, i.month_age, i.grade, num(i.price), num(i.average), signed(i.diff), won(i.amount)]) }, { align: { 이력번호: "left" } })}` : "";
+  return `<h3 id="sh-sec-price" class="text-base font-bold mt-6 mb-1 scroll-mt-4">받은 단가 비교 <span class="text-sm font-normal text-muted">(${esc(GENDER_NAME[p.gender] || p.gender)} ${num(t.count)}두 · 출하한 달의 전국 평균과)</span></h3>
+    ${card(`<p class="text-sm">같은 달·같은 등급의 전국 평균보다 1kg에 <b class="${tone(t.diff)}">${signed(t.diff)}원</b>, 모두 합쳐 <b class="${tone(t.diff_total)}">${won(t.diff_total)}</b>. 높게 받은 소 ${num(t.above)}두, 낮게 받은 소 ${num(t.below)}두.</p>
+      ${p.by_year.length > 1 ? `<div class="mt-3">${sumTable("출하연도", p.by_year)}</div>` : ""}
+      <div class="mt-3">${sumTable("월령", p.by_band)}</div>
+      ${animals("평균보다 높게 받은 소", p.high)}${animals("평균보다 낮게 받은 소", p.low)}
+      <p class="text-xs text-muted mt-2">단가와 차이는 도체중으로 가중한 평균입니다. '차이'는 같은 등급끼리, '전 등급 평균과'는 등급까지 합친 높고 낮음입니다. 월령별 전국 단가는 없어 월령은 묶어서만 보여 줍니다.${p.without_price ? ` 받은 단가가 없는 ${num(p.without_price)}두는 뺐습니다.` : ""}</p>`)}`;
 }
 
 function profitCard(p, count) {
-  if (!p.available) return card('<p class="text-sm text-muted">도체중 데이터(농가 또는 전국)가 없어 수익성을 추정할 수 없습니다.</p>');
-  const plus = p.total >= 0;
+  if (!p.available) return card('<p class="text-sm text-muted">도체중·등급 데이터(농가 또는 전국)가 없어 수익성을 추정할 수 없습니다.</p>');
+  const plus = p.total >= 0, tone = p.few ? "text-ink" : plus ? "text-pos" : "text-neg";
   const head = `${plus ? "+" : ""}${num(p.per_head)}원`;
   const total = `${plus ? "+" : ""}${num(p.total)}원`;
-  return card(`<h3 class="font-bold mb-2">음성공판장 기준 추정 수익성</h3>
+  return card(`<h3 class="font-bold mb-2">추정 매출 차이 <span class="text-sm font-normal text-muted">(전국 평균 대비)</span></h3>
     <div class="grid grid-cols-2 gap-3">
-      <div><div class="text-xs text-muted">두당 (전국 평균 대비)</div><div class="kpi-value text-lg font-bold ${plus ? "text-pos" : "text-neg"}">${head}</div></div>
-      <div><div class="text-xs text-muted">총 출하 ${num(count)}두 기준</div><div class="kpi-value text-lg font-bold ${plus ? "text-pos" : "text-neg"}">${total}</div></div>
+      <div><div class="text-xs text-muted">두당</div><div class="kpi-value text-lg font-bold ${tone}">${head}</div></div>
+      <div><div class="text-xs text-muted">총 출하 ${num(count)}두 기준</div><div class="kpi-value text-lg font-bold ${tone}">${total}</div></div>
     </div>
-    <p class="text-xs text-muted mt-2">도체중 격차 × kg당 21,000원으로 계산한 추정치입니다.${plus ? "" : " 사양관리 개선이 필요합니다."}</p>`);
+    <p class="text-xs text-muted mt-2">두당 농가 ${num(p.farm)}원, 전국 ${num(p.national)}원. 도체중 × 등급별 단가로 추정한 매출이며 실제 정산액이나 사료비는 넣지 않았습니다. ${esc(p.basis)}.${p.few ? " <b>5두 미만이라 크게 흔들릴 수 있습니다.</b>" : ""}</p>`);
 }
 
 function trendTable(t) {
@@ -79,15 +138,15 @@ function lossSection(l) {
     <div class="kpi-value text-lg font-bold">${big}</div><div class="text-xs text-muted mt-0.5">${sub}</div></div>`;
   const down = q.downgraded, bord = q.borderline;
   const items = (list, kind) => list.length ? table({
-    columns: ["이력번호", "BMS", kind === "down" ? "BMS 기준 → 실제" : "현재 → 한 단계 위", "도체중 (kg)", kind === "down" ? "추정 손실" : "추정 이득"],
-    rows: list.map((i) => [i.animal_no, i.bms, kind === "down" ? `${i.expected} → ${i.actual}` : `${i.grade} → ${i.next_grade}`, i.weight, won(kind === "down" ? i.loss : i.gain)]),
+    columns: ["이력번호", "BMS", kind === "down" ? "BMS 기준 → 실제" : "현재 → 한 단계 위", "도체중 (kg)", kind === "down" ? "추정 손실" : "추정 이득", ...(kind === "down" ? ["판정 항목"] : [])],
+    rows: list.map((i) => [i.animal_no, i.bms, kind === "down" ? `${i.expected} → ${i.actual}` : `${i.grade} → ${i.next_grade}`, i.weight, won(kind === "down" ? i.loss : i.gain), ...(kind === "down" ? [i.detail || "-"] : [])]),
   }, { align: { 이력번호: "left" } }) : "";
   const bandRows = a.bands.map((b) => [b.label, `${num(b.count)}두${b.small_sample ? " (표본 적음)" : ""}`, b.avg_weight, won(b.avg_revenue), `${b.q1plus_rate}%`, `${b.c_rate}%`]);
   const steps = a.steps.length ? `<ul class="text-sm mt-2 space-y-1">${a.steps.map((s) =>
     `<li>${esc(s.from)} → ${esc(s.to)}: 두당 ${s.revenue_diff >= 0 ? "+" : ""}${won(s.revenue_diff)} / ${s.months_diff}개월 = <b>월 ${s.per_month >= 0 ? "+" : ""}${won(s.per_month)}</b></li>`).join("")}</ul>`
     : '<p class="text-sm text-muted mt-2">표본이 충분한 이웃 구간이 없어 월당 증가분은 계산하지 않았습니다.</p>';
   return `
-    <h3 class="text-base font-bold mt-6 mb-1">놓친 돈 진단 <span class="text-sm font-normal text-muted">(${esc(GENDER_NAME[l.gender] || l.gender)} · ${esc(l.year ? `${l.year}년` : "전체 누적")} · 추정)</span></h3>
+    <h3 class="text-base font-bold mt-6 mb-1">놓친 돈 진단 <span class="text-sm font-normal text-muted">(${esc(GENDER_NAME[l.gender] || l.gender)} · ${esc(l.year ? `${l.year}년` : l.years?.length > 1 ? `${l.years[0]}~${l.years.at(-1)}년` : `${l.years?.[0] ?? ""}년`)} · 추정)</span></h3>
     ${card(`
       <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
         ${stat("BMS보다 낮게 판정", `${num(down.count)}두`, `추정 손실 ${won(down.loss_total)}`)}
@@ -95,6 +154,7 @@ function lossSection(l) {
         ${stat("육량 C등급 (과비)", `${f.c_rate}%`, `${num(f.c_count)}두 · 등지방 ${f.c_avg_backfat ?? "-"}mm (A·B ${f.ab_avg_backfat ?? "-"}mm)`)}
         ${stat("3등급 이하", `${q.low_grade.rate}%`, `${num(q.low_grade.count)}두`)}
       </div>
+      ${q.aged?.count ? `<p class="text-sm mt-3">이와 별도로 나이 든 암소 <b>${num(q.aged.count)}두</b>는 성숙도 때문에 BMS보다 한 단계 낮은 등급을 받았습니다. 관리로 놓친 돈이 아니어서 금액에 넣지 않았습니다.</p>` : ""}
       ${down.items.length ? `<h4 class="text-sm font-semibold mt-4 mb-1">BMS보다 낮게 판정된 개체 (손실 큰 순)</h4>${items(down.items, "down")}` : ""}
       ${bord.items.length ? `<h4 class="text-sm font-semibold mt-4 mb-1">한 단계만 더 올랐으면 등급이 오를 개체 (이득 큰 순)</h4>${items(bord.items, "border")}` : ""}
       <p class="text-xs text-muted mt-3">${esc(l.price_basis)} × 도체중으로 추정한 값입니다. 육량등급은 경락단가표에 반영되지 않아 금액으로 바꾸지 않았고, 단가를 모르는 등급(${num(q.unpriced_count)}두)은 건너뛰었습니다.</p>`)}
@@ -128,7 +188,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
   if (!isCurrent()) return;           // 기다리는 사이 다른 화면으로 옮겼으면 그리지 않는다
 
   const yearCaption = filters.year ? `${filters.year}년` : "전체 누적";             // 개체별 성적표 범위
-  const cmpCaption = filters.year ? `${filters.year}년` : (d.cmp_year ? `최근 ${d.cmp_year}년` : "전체 누적");   // 전국 비교 범위
+  const cmpCaption = filters.year ? `${filters.year}년` : (d.cmp_year ? `가장 최근 해 ${d.cmp_year}년` : "전체 누적");   // 전국 비교 범위
   const gName = GENDER_NAME[d.cmp_gender] || d.cmp_gender;
   const seg = (val, label) => `<button data-g="${val}" class="gseg px-4 py-2 min-h-[44px] ${val ? "border-l border-line" : ""} ${filters.gender === val ? "bg-brand text-white font-semibold" : "bg-white text-muted"}" aria-pressed="${filters.gender === val}">${label}</button>`;
 
@@ -150,7 +210,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
     const est = (d.national_source?.estimated_years || []).includes(d.national_year) ? " · 도체성적은 추정치" : "";
     const jumps = [["sh-sec-summary", "요약", ins?.summary], ["sh-sec-compare", "전국 비교", 1], ["sh-sec-trend", "추이", 1],
       ["sh-sec-grades", "등급 분포", grades], ["sh-sec-yield", "육량 원인", yieldCause], ["sh-sec-spread", "개체별 편차", spread],
-      ["sh-sec-loss", "놓친 돈", d.loss?.has_data], ["sh-records-title", "개체별 성적표", 1]].filter((j) => j[2]);
+      ["sh-sec-cow", "월령별", d.cow_age?.rows?.length], ["sh-sec-price", "받은 단가", d.price_compare], ["sh-sec-loss", "놓친 돈", d.loss?.has_data], ["sh-records-title", "개체별 성적표", 1]].filter((j) => j[2]);
     const fold = (id, title, inner, sc = scope) => `<details id="${id}" class="mt-6 rounded-2xl bg-white border border-line p-4 scroll-mt-4">
         <summary class="cursor-pointer"><h3 class="inline text-base font-bold">${title}</h3> <span class="text-sm font-normal text-muted">(${sc})<span class="fold-hint"> · 눌러서 펼치기</span></span></summary>
         <div class="mt-3">${inner}</div></details>`;
@@ -162,7 +222,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
       <h3 id="sh-sec-compare" class="text-base font-bold mt-5 mb-1 scroll-mt-4">전국 1:1 비교 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균${est})</span></h3>
       ${d.gender_forced ? `<p class="text-xs text-muted mb-2">※ 성별 '전체'여도 전국 비교는 성별이 섞이지 않게 ${esc(gName)} 출하분만으로 계산합니다. 아래 개체별 성적표에는 전체 개체가 나옵니다.</p>` : ""}
       <div class="grid gap-3 xl:grid-cols-[3fr_2fr] items-start">
-        ${card(comparisonTable(d.comparison))}
+        <div class="space-y-3 min-w-0">${card(comparisonTable(d.comparison))}${surveyLinkCard(d.survey_link)}</div>
         <div class="space-y-3">
           ${profitCard(d.profit, d.total_count)}
           <div class="grid grid-cols-2 gap-2">
@@ -171,6 +231,8 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
           </div>
         </div>
       </div>
+
+      ${d.cow_age?.rows?.length ? `<h3 id="sh-sec-cow" class="text-base font-bold mt-6 mb-1 scroll-mt-4">암소 월령별 성적</h3>${cowAgeCard(d.cow_age)}` : ""}
 
       <h3 id="sh-sec-trend" class="text-base font-bold mt-6 mb-2 scroll-mt-4">최근 ${d.trend.years.length}년 추이 <span class="text-sm font-normal text-muted">(${d.trend.years[0]}~${d.trend.years.at(-1)}년)</span></h3>
       ${card(`
@@ -198,7 +260,8 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
       ${grades ? `<h3 id="sh-sec-grades" class="text-base font-bold mt-6 mb-1 scroll-mt-4">등급 분포 <span class="text-sm font-normal text-muted">(${scope})</span></h3>${card(grades)}` : ""}
       ${yieldCause ? fold("sh-sec-yield", "육량등급 원인", yieldCause) : ""}
       ${spread ? fold("sh-sec-spread", "개체별 편차", spread, yrs.length > 1 ? scope.replace(`전국은 ${natLabel}`, "전국은 연도별 선") : scope) : ""}
-      <div id="sh-sec-loss" class="scroll-mt-4">${lossSection(d.loss)}</div>`;
+      ${priceSection(d.price_compare)}
+      <div id="sh-sec-loss" class="scroll-mt-4">${lossSection(d.loss)}${agedSection(d.loss?.quality?.aged)}</div>`;
   }
 
   el.innerHTML = `

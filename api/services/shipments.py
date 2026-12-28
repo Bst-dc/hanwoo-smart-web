@@ -4,11 +4,12 @@
 표에 보이는 숫자 글자는 기존 앱의 f1()과 똑같이 서버에서 만든다 (JS 와 Python 의 반올림이 달라지지 않게).
 """
 import logging
+import math
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .. import national_stats
-from . import insights, loss_analysis
+from . import insights, loss_analysis, price_compare, report_data, survey_link
 
 log = logging.getLogger("consulting.shipments")
 
@@ -25,6 +26,8 @@ SELECT
     ROUND(AVG(month_age), 1) AS avg_month_age
 FROM shipment_records
 """
+
+VALUES_SELECT = "SELECT carcass_weight, bms, ribeye, backfat, month_age, grade_quality FROM shipment_records"
 
 YEARLY_SELECT = """
 SELECT slaughter_year AS year,
@@ -49,7 +52,12 @@ TREND_METRICS = [
     ("q1plus", "1+ 이상 출현율 (%)"), ("c_grade", "C등급 출현율 (%)"), ("month_age", "출하월령 (개월)"),
 ]
 
-PRICE_PER_KG = 21000        # 음성공판장 kg당 평균 21,000원 기준 (기존 앱과 같음)
+# 판정(2026-12-28): 몇 두 안 되거나, 차이가 소마다 들쭉날쭉한 정도에 견줘 작으면 우수·미흡으로 단정하지 않는다.
+MIN_JUDGE = 5               # 이 두수 미만이면 '두수 적음'
+FEW, SIMILAR, REFER = "두수 적음", "비슷", "참고"
+# 표준편차의 하한 — 몇 두가 우연히 비슷하면 편차가 0 에 가까워져 작은 차이도 크게 보인다. 조합 농가 안 편차의 하위 25% 값(2026-12-28 집계).
+MIN_SD = {"거세": {"carcass_weight": 41, "bms": 1.5, "ribeye": 9, "backfat": 3.7, "month_age": 1.2},
+          "암": {"carcass_weight": 38, "bms": 1.5, "ribeye": 10, "backfat": 3.6, "month_age": 13}}
 
 
 def _f1(v) -> str:
@@ -70,6 +78,22 @@ def _judge(diff, good, bad, good_if=lambda d: d >= 0):
     return "-" if diff is None else (good if good_if(diff) else bad)
 
 
+def noise(values: dict, n: int, national: dict, gender: str) -> dict:
+    """항목마다 '이 정도 차이는 우연일 수 있다' 는 폭 = 표준오차의 2배. 비율(%)은 전국 비율로 구한다."""
+    out = {}
+    for k, floor in MIN_SD.get(gender, MIN_SD["거세"]).items():
+        v = [float(x) for x in values.get(k, []) if x is not None]
+        if v:
+            m = sum(v) / len(v)
+            sd = math.sqrt(sum((x - m) ** 2 for x in v) / (len(v) - 1)) if len(v) > 1 else 0.0
+            out[k] = 2 * max(sd, floor) / math.sqrt(len(v))
+    for k in ("q1plus", "c_grade"):
+        if national.get(k) is not None and n:
+            p = min(max(float(national[k]) / 100, 0.05), 0.95)
+            out[k] = 200 * math.sqrt(p * (1 - p) / n)
+    return out
+
+
 def _nat_value(nat_g: dict, key: str, year: int):
     if key == "q1plus":
         return (nat_g.get("grade_quality", {}).get(year) or {}).get("1+이상")
@@ -84,7 +108,7 @@ def _flag_low_backfat(comparison, d):
     below = sum(1 for k in ("carcass_weight", "bms", "ribeye") if d[k] is not None and d[k] < 0)
     if below >= 2 and d["backfat"] is not None and d["backfat"] < 0:
         for c in comparison:
-            if c["item"].startswith("등지방두께"):
+            if c["item"].startswith("등지방두께") and c["diagnosis"] not in (FEW, SIMILAR):
                 c["diagnosis"] = "개선필요"
 
 
@@ -186,11 +210,26 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
          "q1plus": stats["rate_1plus_above"], "c_grade": stats["rate_c_grade"], "month_age": stats["avg_month_age"]}
     d = {k: _diff(s[k], n[k]) for k in s}
 
+    vals = conn.execute(VALUES_SELECT + f" WHERE farm_id = ?{stats_year} AND gender = ?",
+                        (farm_id, *((cmp_year,) if cmp_year else ()), cmp_gender)).fetchall()
+    band_width = noise({k: [r[k] for r in vals] for k in ("carcass_weight", "bms", "ribeye", "backfat", "month_age")},
+                       out["total_count"], n, cmp_gender)
+    few = out["total_count"] < MIN_JUDGE
+
     def row(label, key, good, bad, good_if=lambda x: x >= 0):
-        return {"item": label, "farm": _f1(s[key]), "national": _f1(n[key]), "diff": _f1(d[key]), "diagnosis": _judge(d[key], good, bad, good_if)}
+        diag = _judge(d[key], good, bad, good_if)
+        if d[key] is not None:
+            if few:
+                diag = FEW
+            elif key == "month_age" and cmp_gender == "암":
+                diag = REFER                       # 암소 월령은 새끼를 몇 번 낳았는지에 달려 전국 평균과의 빠르고 늦음이 뜻이 없다
+            elif abs(d[key]) < band_width.get(key, 0):
+                diag = SIMILAR
+        return {"key": key, "item": label, "farm": _f1(s[key]), "national": _f1(n[key]), "diff": _f1(d[key]), "diagnosis": diag}
 
     out["has_data"] = True
     out["national_year"] = cy
+    out["few"] = few
     out["comparison"] = [
         row("도체중 (kg)", "carcass_weight", "우수 (▲)", "미흡 (▼)"),
         row("근내지방도 (BMS)", "bms", "우수 (▲)", "미흡 (▼)"),
@@ -200,28 +239,34 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
         row("C등급 출현율 (%)", "c_grade", "우수 (▼)", "개선필요 (▲)", lambda x: x <= 0),
         row("출하월령 (개월)", "month_age", "단기출하 (우수)", "지연출하", lambda x: x <= 0),
     ]
-    _flag_low_backfat(out["comparison"], d)
-
-    # 암소 비교면 인쇄 비교표에 '암소 전체 / 36개월 미만 / 36개월 이상' 평균을 같이 싣는다(12-21 사용자 요청).
-    # 비교와 같은 해·같은 농가. 36개월은 '이상'. 월령이 없는 소는 구간에서 빼고 수만 알린다.
-    # 전국(KOSIS)에는 월령 구분이 없어 전국 값은 암소 전체 한 줄만 준다.
-    if cmp_gender == "암":
-        def band(extra):
-            r = conn.execute(STATS_SELECT + f" WHERE farm_id = ?{stats_year} AND gender = '암'{extra}",
-                             (farm_id, *((cmp_year,) if cmp_year else ()))).fetchone()
-            return {"heads": int(r["total_count"] or 0), "carcass_weight": _num(r["avg_weight"]), "bms": _num(r["avg_bms"]),
-                    "ribeye": _num(r["avg_ribeye"]), "backfat": _num(r["avg_backfat"]), "q1plus": _num(r["rate_1plus_above"]),
-                    "month_age": _num(r["avg_month_age"])}
-        rows = [{"band": "암소 전체", **band("")}, {"band": "36개월 미만", **band(" AND month_age < 36")},
-                {"band": "36개월 이상", **band(" AND month_age >= 36")}]
-        unknown = rows[0]["heads"] - rows[1]["heads"] - rows[2]["heads"]
-        out["cow_age"] = {"rows": [r for r in rows if r["heads"] > 0], "unknown": unknown,
-                          "national": {k: _num(n[k]) for k in ("carcass_weight", "bms", "ribeye", "backfat", "q1plus", "month_age")}}
+    unsure = {c["key"] for c in out["comparison"] if c["diagnosis"] in (FEW, SIMILAR)}     # 뚜렷하게 낮은 항목만 센다
+    _flag_low_backfat(out["comparison"], {k: None if k in unsure else v for k, v in d.items()})
 
     # 최근 3년(농가에 성적이 있는 해 기준) 추이 — 지표마다 농가 평균과 그 해 전국 평균
-    recent = sorted(years, reverse=True)[:3]
-    recent.sort()
-    placeholders = ",".join(["?"] * len(recent))
+    # 비교 성별이 출하된 해만 센다(예전에는 다른 성별만 나간 해가 끼어 그 해 칸이 비었다)
+    recent = [int(r[0]) for r in conn.execute(
+        """SELECT DISTINCT slaughter_year FROM shipment_records WHERE farm_id = ? AND gender = ? AND slaughter_year IS NOT NULL
+           ORDER BY slaughter_year DESC LIMIT 3""", (farm_id, cmp_gender)).fetchall()][::-1]
+    placeholders = ",".join(["?"] * len(recent)) or "NULL"
+
+    # 암소 비교면 월령 구간별 평균(12-28: 36개월 미만 / 36~59개월 / 60개월 이상). rows 는 비교와 같은 해, recent 는 추이와 같은 최근 3년.
+    # 36·60개월은 윗구간. 월령이 없는 소는 구간에서 빼고 수만 알린다. 전국(KOSIS)에는 월령 구분이 없다.
+    if cmp_gender == "암":
+        def bands(cond, params):
+            out_rows = []
+            for label, extra in (("암소 전체", ""), ("36개월 미만", " AND month_age < 36"),
+                                 ("36~59개월", " AND month_age >= 36 AND month_age < 60"), ("60개월 이상", " AND month_age >= 60")):
+                r = conn.execute(STATS_SELECT + f" WHERE farm_id = ?{cond} AND gender = '암'{extra}", (farm_id, *params)).fetchone()
+                out_rows.append({"band": label, "heads": int(r["total_count"] or 0), "carcass_weight": _num(r["avg_weight"]),
+                                 "bms": _num(r["avg_bms"]), "ribeye": _num(r["avg_ribeye"]), "backfat": _num(r["avg_backfat"]),
+                                 "q1plus": _num(r["rate_1plus_above"]), "month_age": _num(r["avg_month_age"])})
+            unknown = out_rows[0]["heads"] - sum(x["heads"] for x in out_rows[1:])
+            return [x for x in out_rows if x["heads"] > 0], unknown
+
+        rows, unknown = bands(stats_year, (cmp_year,) if cmp_year else ())
+        long_rows, _ = bands(f" AND slaughter_year IN ({placeholders})", tuple(recent))
+        out["cow_age"] = {"rows": rows, "unknown": unknown, "year": cmp_year, "recent": long_rows, "recent_years": recent,
+                          "national": {k: _num(n[k]) for k in ("carcass_weight", "bms", "ribeye", "backfat", "q1plus", "month_age")}}
     yearly = {int(r["year"]): r for r in conn.execute(
         YEARLY_SELECT + f" WHERE farm_id = ? AND gender = ? AND slaughter_year IN ({placeholders}) GROUP BY slaughter_year ORDER BY slaughter_year",
         (farm_id, cmp_gender, *recent)).fetchall()}
@@ -236,25 +281,45 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
          "farm": [_f1(yearly[y][k]) if y in yearly else "-" for k, _ in TREND_METRICS],
          "national": [_f1(_nat_value(nat, k, y)) for k, _ in TREND_METRICS]} for y in recent]
 
-    # 수익성 임팩트: 도체중 격차 × kg당 21,000원 (int() 는 0 쪽으로 자른다 — 기존 앱과 같음)
-    diff_w = d["carcass_weight"]
-    per_head = int(diff_w * PRICE_PER_KG) if diff_w is not None else 0
-    out["profit"] = {"available": diff_w is not None, "per_head": per_head, "total": per_head * out["total_count"]}
+    # 두당 추정 매출 차이(2026-12-28): 농가와 전국 모두 '평균 도체중 × 등급 비율로 섞은 kg당 단가'. 같은 단가표를 쓴다.
+    # 예전에는 도체중 차이 × 21,000원이라 등급 차이가 빠졌다.
+    table, basis = loss_analysis.price_table(cy, gender=cmp_gender)
+    farm_rev, nat_rev = report_data.revenue_pair([r["grade_quality"] for r in vals], s["carcass_weight"],
+                                                 (nat.get("grade_quality") or {}).get(cy), n["carcass_weight"], table)
+    ok = farm_rev is not None and nat_rev is not None
+    per_head = int(round(farm_rev - nat_rev)) if ok else 0
+    out["profit"] = {"available": ok, "per_head": per_head, "total": per_head * out["total_count"], "basis": basis, "few": few,
+                     "farm": int(round(farm_rev)) if ok else None, "national": int(round(nat_rev)) if ok else None}
 
     # 등급 분포·개체 편차·한 장 요약 (2026-12). 실패해도 위 비교 화면은 그대로 보인다.
     try:
         # 범위는 '최근 3년 추이'와 같은 해들(비교 성별). 전국 값은 그 해들의 평균 — insights.py 머리말 참고
         low_backfat = any(c["item"].startswith("등지방두께") and c["diagnosis"] == "개선필요" for c in out["comparison"])
         out["insights"] = insights.build(conn, farm_id, cmp_gender, recent, nat, s, n,
-                                         {k: v["farm"] for k, v in out["trend"]["series"].items()}, low_backfat=low_backfat)
+                                         {k: v["farm"] for k, v in out["trend"]["series"].items()}, low_backfat=low_backfat,
+                                         judged={c["key"]: c["diagnosis"] for c in out["comparison"]})
     except Exception as e:                       # noqa: BLE001
         log.warning("추가 분석 실패 (%s)", type(e).__name__)
         out["insights"] = None
 
-    # 놓친 돈·개월령 구간 분석: 화면에서 고른 연도(전체 누적이면 전부)·비교 성별. 실패해도 위 비교 화면은 그대로 보인다.
+    # 놓친 돈·개월령 구간 분석: 화면에서 고른 연도(전체 누적이면 추이와 같은 최근 3년)·비교 성별. 실패해도 위 비교 화면은 그대로 보인다.
     try:
-        out["loss"] = loss_analysis.build(conn, farm_id, cmp_gender, year)
+        out["loss"] = loss_analysis.build(conn, farm_id, cmp_gender, year, years=None if year else recent, table=(table, basis))
     except Exception as e:                       # noqa: BLE001
         log.warning("놓친 돈 분석 실패 (%s)", type(e).__name__)
         out["loss"] = None
+
+    # 실제 받은 단가 대 출하한 달의 전국 평균 (화면에서 고른 연도, 전체 누적이면 전부)
+    try:
+        out["price_compare"] = price_compare.build(conn, farm_id, cmp_gender, year)
+    except Exception as e:                       # noqa: BLE001
+        log.warning("수취 단가 비교 실패 (%s)", type(e).__name__)
+        out["price_compare"] = None
+
+    # 못한 항목과 함께 볼 현장조사 기록
+    try:
+        out["survey_link"] = survey_link.build(report_data.last_visit(conn, farm_id), out["comparison"])
+    except Exception as e:                       # noqa: BLE001
+        log.warning("현장조사 연결 실패 (%s)", type(e).__name__)
+        out["survey_link"] = None
     return out

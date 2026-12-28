@@ -73,13 +73,13 @@ class ShipmentsTest(unittest.TestCase):
         self.assertEqual(len(d["records"]), 5)       # 개체별 성적표는 여전히 전체 누적(2024·2025, 암소 포함)
         c = {r["item"]: r for r in d["comparison"]}
         # 2025 거세 s3(500,BMS7,110,12,1+,B,31)·s4(480,BMS3,96,16,2,C,33)의 손계산 평균
-        self.assertEqual(c["도체중 (kg)"], {"item": "도체중 (kg)", "farm": "490.0", "national": "478.1", "diff": "11.9", "diagnosis": "우수 (▲)"})       # 전국 2025 거세 도체중 = 통계연보
+        self.assertEqual(c["도체중 (kg)"], {"key": "carcass_weight", "item": "도체중 (kg)", "farm": "490.0", "national": "478.1", "diff": "11.9", "diagnosis": "두수 적음"})       # 전국 2025 거세 도체중 = 통계연보
         self.assertEqual((c["근내지방도 (BMS)"]["farm"], c["근내지방도 (BMS)"]["national"], c["근내지방도 (BMS)"]["diff"]), ("5.0", "6.3", "-1.3"))
-        self.assertEqual((c["등심단면적 (㎠)"]["farm"], c["등심단면적 (㎠)"]["national"], c["등심단면적 (㎠)"]["diagnosis"]), ("103.0", "100.3", "우수 (▲)"))   # 농가가 더 큼(연보 100.3)
-        self.assertEqual((c["등지방두께 (mm)"]["diff"], c["등지방두께 (mm)"]["diagnosis"]), ("1.6", "과비주의 (과다)"))   # 14.0 − 12.4, +1.0 초과
-        self.assertEqual((c["1+이상 출현율 (%)"]["farm"], c["1+이상 출현율 (%)"]["diagnosis"]), ("50.0", "개선필요"))
-        self.assertEqual((c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("33.3", "개선필요 (▲)"))
-        self.assertEqual((c["출하월령 (개월)"]["diff"], c["출하월령 (개월)"]["diagnosis"]), ("0.3", "지연출하"))
+        self.assertEqual((c["등심단면적 (㎠)"]["farm"], c["등심단면적 (㎠)"]["national"], c["등심단면적 (㎠)"]["diagnosis"]), ("103.0", "100.3", "두수 적음"))   # 농가가 더 큼(연보 100.3)
+        self.assertEqual((c["등지방두께 (mm)"]["diff"], c["등지방두께 (mm)"]["diagnosis"]), ("1.6", "두수 적음"))   # 14.0 − 12.4, +1.0 초과
+        self.assertEqual((c["1+이상 출현율 (%)"]["farm"], c["1+이상 출현율 (%)"]["diagnosis"]), ("50.0", "두수 적음"))
+        self.assertEqual((c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("33.3", "두수 적음"))
+        self.assertEqual((c["출하월령 (개월)"]["diff"], c["출하월령 (개월)"]["diagnosis"]), ("0.3", "두수 적음"))
 
     def test_low_backfat_with_two_low_metrics_needs_improvement(self):
         def rows(**d):
@@ -98,10 +98,14 @@ class ShipmentsTest(unittest.TestCase):
             shipments._flag_low_backfat(comp, d)
             self.assertEqual(comp[0]["diagnosis"], expect, diffs)
 
-    def test_profit_uses_weight_gap_times_21000_truncated(self):
-        d = self.build(1)
-        per_head = int((490.0 - 478.1) * 21000)      # 가장 최근 연도(2025) 거세우 2두 기준 (전국 478.1, 연보)
-        self.assertEqual(d["profit"], {"available": True, "per_head": per_head, "total": per_head * 2})
+    def test_profit_uses_weight_and_grade_prices_for_both_sides(self):
+        from api.services import auction
+        t = auction.year_table(2025, "거세")[0]
+        p = self.build(1)["profit"]                              # 2025 거세 2두: 1+ 와 2 등급, 평균 490kg
+        self.assertEqual(p["farm"], round(490.0 * (t["1+"] + t["2"]) / 2))
+        self.assertEqual((p["per_head"], p["total"]), (round(p["farm"] - p["national"]), p["per_head"] * 2))
+        self.assertTrue(p["available"] and p["few"])
+        self.assertLess(p["per_head"], 0)                       # 체중은 전국보다 무겁지만 등급이 낮아 매출은 적다(예전 계산은 이익으로 나왔다)
 
     def test_records_include_every_gender_newest_first(self):
         d = self.build(1)
@@ -121,7 +125,7 @@ class ShipmentsTest(unittest.TestCase):
         d = self.build(1, year=2025)
         self.assertEqual((d["total_count"], d["national_year"]), (2, 2025))
         w = d["comparison"][0]
-        self.assertEqual((w["farm"], w["national"], w["diff"], w["diagnosis"]), ("490.0", "478.1", "11.9", "우수 (▲)"))
+        self.assertEqual((w["farm"], w["national"], w["diff"], w["diagnosis"]), ("490.0", "478.1", "11.9", "두수 적음"))
         self.assertEqual(len(d["records"]), 3)                               # 그해 거세 2 + 암 1
 
     def test_cows_selected_explicitly(self):
@@ -136,7 +140,7 @@ class ShipmentsTest(unittest.TestCase):
         self.assertEqual(d["comparison"][0]["farm"], "390.0")
         self.assertEqual(len(d["records"]), 3)                               # 개체 표에는 수소도 나온다
         c = {r["item"]: r for r in d["comparison"]}
-        self.assertEqual((c["C등급 출현율 (%)"]["national"], c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("18.6", "-18.6", "우수 (▼)"))  # 암소 2026 육량 전국 C 18.6% (KOSIS 월별, 예전에는 비어 있었다) — 농가는 C 0%
+        self.assertEqual((c["C등급 출현율 (%)"]["national"], c["C등급 출현율 (%)"]["diff"], c["C등급 출현율 (%)"]["diagnosis"]), ("18.6", "-18.6", "두수 적음"))  # 암소 2026 육량 전국 C 18.6% (KOSIS 월별, 예전에는 비어 있었다) — 농가는 C 0%
 
     def test_no_data_for_selected_gender(self):
         d = self.build(2, gender="거세")
@@ -147,6 +151,69 @@ class ShipmentsTest(unittest.TestCase):
         self.assertEqual(shipments.farm_info(self.conn, 1), {"id": 1, "name": "가농가", "code": "A001", "region": "구미"})
         self.assertEqual(shipments.farm_info(self.conn, 2)["code"], "")
         self.assertIsNone(shipments.farm_info(self.conn, 99))
+
+
+class JudgeTest(unittest.TestCase):
+    """두수와 개체 편차를 보고 '비슷'·'두수 적음'을 가린다."""
+
+    def farm(self, weights, gender="거세", bms=6, backfat=12.4, survey=None, year=2025):
+        national_stats._cache.update(at=0.0, stats=None, source=None)
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(db_schema.SQLITE_DDL)
+        conn.execute("INSERT INTO farms (id, farm_name) VALUES (1, '가농가')")
+        conn.executemany("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year, carcass_weight,
+            grade_quality, grade_yield, bms, ribeye, backfat, month_age) VALUES (1,?,?,?,?,?,'1+','B',?,100,?,31)""",
+                         [(f"j{i}", gender, f"{year}-03-01", year, w, bms, backfat) for i, w in enumerate(weights)])
+        if survey is not None:
+            import json
+            conn.execute("INSERT INTO visits (id, farm_id, visit_number, visit_date) VALUES (5, 1, 1, '2026-05-01')")
+            conn.execute("INSERT INTO field_surveys (visit_id, survey_data) VALUES (5, ?)", (json.dumps(survey, ensure_ascii=False),))
+        return conn
+
+    def diag(self, conn, gender="거세"):
+        d = shipments.build(conn, 1, None, gender, NOW)
+        return {c["key"]: c["diagnosis"] for c in d["comparison"]}, d
+
+    def test_small_gap_is_similar_and_big_gap_is_judged(self):
+        g, d = self.diag(self.farm([460, 500] * 5))                  # 평균 480, 전국 478.1 → 1.9kg 차이
+        self.assertEqual(g["carcass_weight"], "비슷")
+        self.assertNotIn("도체중", " ".join(d["insights"]["summary"]["good"]))    # 요약도 표와 같은 말을 한다
+        self.assertIsNone(next(k for k in d["insights"]["summary"]["kpis"] if k["key"] == "carcass_weight")["good"])
+        g, d = self.diag(self.farm([400, 420] * 5))                  # 평균 410 → 68kg 가볍다
+        self.assertEqual(g["carcass_weight"], "미흡 (▼)")
+
+    def test_identical_animals_do_not_make_tiny_gaps_look_real(self):
+        self.assertEqual(self.diag(self.farm([470] * 5))[0]["carcass_weight"], "비슷")       # 편차 0 이어도 하한을 쓴다
+
+    def test_under_five_heads_is_not_judged(self):
+        g, d = self.diag(self.farm([300] * 4))
+        self.assertEqual(set(g.values()), {"두수 적음"})
+        self.assertIn("5두 미만", d["insights"]["summary"]["watch"][0])
+        self.assertIsNone(d["survey_link"])
+
+    def test_slightly_thick_backfat_reads_the_same_in_table_and_summary(self):
+        g, d = self.diag(self.farm([478] * 100, backfat=13.3))       # +0.9mm, 두수가 많아 우연 폭 밖
+        self.assertEqual(g["backfat"], "적정")
+        self.assertNotIn("등지방", " ".join(d["insights"]["summary"]["watch"]))
+
+    def test_cow_age_is_reference_only(self):
+        self.assertEqual(self.diag(self.farm([377] * 6, gender="암"), "암")[0]["month_age"], "참고")
+
+    def test_trend_uses_only_years_with_the_compared_gender(self):
+        conn = self.farm([480] * 5, year=2022)
+        conn.executemany("INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year, carcass_weight) VALUES (1,?,'암',?,?,380)",
+                         [(f"c{y}", f"{y}-01-01", y) for y in (2024, 2025, 2026)])
+        d = shipments.build(conn, 1, None, "거세", NOW)
+        self.assertEqual((d["trend"]["years"], d["insights"]["n"], d["loss"]["years"]), ([2022], 5, [2022]))
+
+    def test_survey_records_are_linked_to_weak_items(self):
+        s = {"_form": 2, "ventilation": "나쁨(팬 없음·공기 정체)", "finisherFeedKg": "8kg 미만", "waterQuality": ""}
+        link = self.diag(self.farm([400, 420] * 5, survey=s))[1]["survey_link"]
+        w = next(i for i in link["items"] if i["item"].startswith("도체중"))
+        self.assertIn({"label": "환기·송풍팬", "value": "나쁨(팬 없음·공기 정체)"}, w["known"])
+        self.assertIn("음수(물) 관리 실태", w["missing"])
+        self.assertEqual(self.diag(self.farm([400, 420] * 5))[1]["survey_link"], {"visit": None, "items": []})
 
 
 class AlertTest(unittest.TestCase):
@@ -208,10 +275,10 @@ class CowAgeSplitTest(unittest.TestCase):
     def test_bands_for_cows(self):
         ca = shipments.build(self.conn, 1, None, "암", now=NOW)["cow_age"]
         rows = {r["band"]: r for r in ca["rows"]}
-        self.assertEqual(list(rows), ["암소 전체", "36개월 미만", "36개월 이상"])
+        self.assertEqual(list(rows), ["암소 전체", "36개월 미만", "36~59개월"])
         self.assertEqual((rows["암소 전체"]["heads"], rows["암소 전체"]["carcass_weight"]), (4, 375.0))
         self.assertEqual((rows["36개월 미만"]["heads"], rows["36개월 미만"]["carcass_weight"], rows["36개월 미만"]["q1plus"]), (2, 360.0, 100.0))
-        self.assertEqual((rows["36개월 이상"]["heads"], rows["36개월 이상"]["carcass_weight"]), (1, 400.0))
+        self.assertEqual((rows["36~59개월"]["heads"], rows["36~59개월"]["carcass_weight"]), (1, 400.0))
         self.assertEqual(ca["unknown"], 1)
         self.assertEqual(ca["national"]["carcass_weight"], 377.3)          # 전국은 암소 전체(2025 연보)만
 

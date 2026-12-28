@@ -116,6 +116,9 @@ def parse_grade(xml_text: str, animal_no: str) -> dict | None:
         "ribeye": _to_f(get_t("rea")),
         "month_age": _to_f(get_t("birthmonth")),
         # abattDate=도축일자, judgeDate=등급판정일(도축 다음날)
+        # 등급이 낮아진 까닭을 설명할 판정 항목 (2026-12-28)
+        "maturity": _to_f(get_t("growth")), "meat_color": _to_f(get_t("yuksak")), "fat_color": _to_f(get_t("fatsak")),
+        "texture": _to_f(get_t("tissue")), "yield_index": _to_f(get_t("windex")), "abattoir": get_t("abattNm"),
         "slaughter_date": get_t("abattDate") or get_t("judgeDate"),
     }
 

@@ -1,7 +1,7 @@
 """출하성적 입력 — 축평원 조회 결과와 엑셀 파일을 shipment_records 에 저장한다.
 
 저장 SQL 과 값 규칙(성별·도축일자 기본값·단가 계산)은 기존 앱(streamlit_app.py 메뉴 2)에서 그대로 옮겼다.
-- 축평원: 이력번호가 이미 있으면 그 행을 새 값으로 고친다(단가·금액 포함). data_source='ekape_api'
+- 축평원: 이력번호가 이미 있으면 그 행을 새 값으로 고친다. 응답에 단가가 없으면(경매가 아닌 소) 있던 단가를 지우지 않는다. data_source='ekape_api'
 - 엑셀: 같지만 단가·금액(price_per_kg, total_price)은 건드리지 않는다. data_source='excel'
 기존 앱과 일부러 다르게 한 곳 (조용히 잘못 저장되던 경우를 막는다):
 - 엑셀은 첫 시트가 아니라 '이력번호 칸이 있는 시트'를 읽는다. 실제 '농가출하데이터.xlsx' 는 첫 시트가 작업 기록이라
@@ -30,15 +30,23 @@ DEFAULT_YEAR = 2025
 API_SQL = """
 INSERT INTO shipment_records (
     farm_id, animal_no, gender, slaughter_date, slaughter_year, month_age,
-    carcass_weight, grade_quality, grade_yield, bms, backfat, ribeye, price_per_kg, total_price, data_source
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ekape_api')
+    carcass_weight, grade_quality, grade_yield, bms, backfat, ribeye, price_per_kg, total_price,
+    maturity, meat_color, fat_color, texture, yield_index, abattoir, data_source
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ekape_api')
 ON CONFLICT(animal_no) DO UPDATE SET
     farm_id = excluded.farm_id, gender = excluded.gender, slaughter_date = excluded.slaughter_date,
     slaughter_year = excluded.slaughter_year, month_age = excluded.month_age,
     carcass_weight = excluded.carcass_weight, grade_quality = excluded.grade_quality,
     grade_yield = excluded.grade_yield, bms = excluded.bms, backfat = excluded.backfat,
-    ribeye = excluded.ribeye, price_per_kg = excluded.price_per_kg,
-    total_price = excluded.total_price, data_source = excluded.data_source
+    ribeye = excluded.ribeye,
+    price_per_kg = CASE WHEN excluded.price_per_kg > 0 THEN excluded.price_per_kg ELSE shipment_records.price_per_kg END,
+    total_price = CASE WHEN excluded.price_per_kg > 0 THEN excluded.total_price ELSE shipment_records.total_price END,
+    maturity = COALESCE(excluded.maturity, shipment_records.maturity),
+    meat_color = COALESCE(excluded.meat_color, shipment_records.meat_color),
+    fat_color = COALESCE(excluded.fat_color, shipment_records.fat_color),
+    texture = COALESCE(excluded.texture, shipment_records.texture),
+    yield_index = COALESCE(excluded.yield_index, shipment_records.yield_index),
+    abattoir = COALESCE(excluded.abattoir, shipment_records.abattoir), data_source = excluded.data_source
 """
 
 EXCEL_SQL = """
@@ -156,7 +164,8 @@ def api_params(farm_id: int, r: dict):
     gender = gender if isinstance(gender, str) and gender.strip() else "거세"
     return (farm_id, ano, gender.strip(), sdate, syear, r.get("month_age"),
             r.get("carcass_weight"), r.get("grade_quality"), r.get("grade_yield"), r.get("bms"),
-            r.get("backfat"), r.get("ribeye"), cost, total_price)
+            r.get("backfat"), r.get("ribeye"), cost, total_price,
+            *(r.get(k) for k in ("maturity", "meat_color", "fat_color", "texture", "yield_index", "abattoir")))
 
 
 # ---------------------------------------------------------------- 엑셀

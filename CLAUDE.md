@@ -92,6 +92,17 @@ CONSULTING_LOCAL_ONLY=1 DATABASE_URL= <venv>/Scripts/python -m unittest discover
   - 출하성적 이상 농가 분석앱이 쓰고(역할 `analysis_writer`), 이 앱은 읽기만 한다. 출하성적 화면의 근내지방도 신호 카드가 이 표를 쓴다. 표나 권한이 없으면 카드를 숨기고 경고만 남긴다.
   - `PG_DDL` 과 백업에 들어 있지 않다. 그래서 `migrate_to_supabase.py <file.db> --run`(DROP SCHEMA … CASCADE 로 스키마를 통째로 바꿈)을 돌리면 이 표와 `analysis_writer` 권한, `farms` 조회 정책이 같이 지워진다. 그 뒤에는 분석앱의 `deploy/supabase_alerts.sql` 을 다시 실행하고 분석앱에서 '보내기'를 다시 누른다.
 
+## 판정·조사 규칙 (2026-12-28)
+
+- **전국 비교 판정**(`shipments.py`): 5두 미만은 '두수 적음', 차이가 표준오차 2배 안이면 '비슷'. 암소 출하월령은 '참고'. 요약(`insights.summary`)도 같은 판정을 따른다.
+- **추정 매출 차이**: 농가·전국 모두 도체중 × 등급별 단가, 같은 해끼리(`report_data.revenue_pair`).
+- **단가**(`api/services/auction.py`): 2020년부터 성별·등급별 연·월 평균을 `api/auction_prices.json` 에 두고, 만든 달 뒤만 실행 중에 받는다. 거세우는 음성공판장, 암소는 전국(축평원 조회에 `sexCd` 025001 암·025003 거세를 줘야 성별이 나뉜다). 해가 바뀌면 `tools/build_auction_prices.py` 로 다시 만든다.
+- **받은 단가 비교**(`price_compare.py`): 소마다 출하한 달의 전국 같은 성별·등급 평균과 비교. 받은 단가가 있는 소만.
+- **암소 월령 구간**: 36개월 미만 / 36~59개월 / 60개월 이상.
+- **놓친 돈**: 성숙도 8~9(모르면 60개월 이상 암소)로 등급이 내려간 소는 금액에서 빼고 두수만 알린다. 성숙도 등은 `shipment_records` 의 `maturity`~`abattoir` 칸(축평원 조회 저장 때 채움, 예전 소는 `tools/backfill_grade_details.py`).
+- **조사표 빈칸은 미조사**(`surveys.py`): 숫자는 None, 선택은 ''. 0 은 정말 0. 새 양식 조사표에는 `_form: 2`. 표시가 없는 예전 조사표의 0 은 미조사로 본다.
+- **AI 로 보내는 글에 개인정보를 넣지 않는다**(`report_data.redactor`·`survey_for_prompt`): 이름은 `{{농가명}}`·`{{컨설턴트}}` 표시로 보내고 서버가 채운다. 조사 칸을 새로 만들면 `SURVEY_FIELD_LABELS` 에 넣어야 AI 와 CSV 에 나간다.
+
 ## 외부 연동
 
 - **축평원 eKAPE OpenAPI**(`api/services/ekape.py`): 출하성적.

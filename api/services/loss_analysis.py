@@ -1,6 +1,7 @@
 """놓친 돈 진단 · 개월령별 출하 분석 — 농가 개체별 출하성적을 음성공판장 등급별 경락단가로 환산한다.
 
 - quality_loss: BMS 로는 더 높은 등급인데 낮게 판정된 개체(강등)와, BMS 가 한 단계만 더 높았으면 등급이 오를 개체(경계)의 금액.
+  60개월 넘은 암소(성숙도 8~9)는 성숙도 때문에 등급이 한 단계 내려가므로 '놓친 돈'에 넣지 않고 aged 로 따로 센다(2026-12-28).
 - fat_excess: 육량등급 C 개체 수와 등지방. 경락단가표는 육질등급 기준이라 육량등급은 금액으로 바꾸지 않는다.
 - age_bands: 개월령 구간별 두당 추정 매출과 구간 사이 월당 증가분. **사료비는 빼지 않은 매출**이다(사료 단가 자료가 없다).
 
@@ -11,6 +12,8 @@
 import logging
 
 import pandas as pd
+
+from . import auction
 
 log = logging.getLogger("consulting.loss_analysis")
 
@@ -52,9 +55,28 @@ def _head(rows):
     return [r for r in rows if _num(r.get("carcass_weight")) is not None]
 
 
+AGED_MATURITY = 8              # 성숙도 8·9 → 육질등급이 한 단계 내려간다
+AGED_MONTHS = 60               # 성숙도를 모르는 암소는 월령으로 본다 (운영 자료: 하향 219두 중 218두가 60개월 이상)
+DETAIL = (("maturity", "성숙도"), ("meat_color", "육색"), ("fat_color", "지방색"), ("texture", "조직감"))
+
+
+def is_aged(r) -> bool:
+    m = _num(r.get("maturity"))
+    if m is not None:
+        return m >= AGED_MATURITY
+    age = _num(r.get("month_age"))
+    return r.get("gender") == "암" and age is not None and age >= AGED_MONTHS
+
+
+def _detail(r) -> str:
+    """축평원 확인서의 판정 항목 (받아 둔 것만)."""
+    return " · ".join(f"{lab} {int(v)}" for k, lab in DETAIL if (v := _num(r.get(k))) is not None)
+
+
 def quality_loss(rows, prices, top=TOP_N) -> dict:
     """강등 개체·경계 개체의 금액. rows 는 dict 목록(animal_no, bms, grade_quality, carcass_weight ...)."""
     down, border, low, unpriced, judged = [], [], 0, 0, 0
+    aged = {"count": 0, "by_maturity": 0, "items": []}
     for r in rows:
         actual = r.get("grade_quality")
         if actual in ("3", "D"):
@@ -65,13 +87,20 @@ def quality_loss(rows, prices, top=TOP_N) -> dict:
             continue
         judged += 1
         a, e = RANK[actual], RANK[exp]
-        if a < e:                                      # BMS 에 비해 낮게 판정
+        if a < e and is_aged(r):                       # 성숙도에 따른 하향 — 관리로 놓친 돈이 아니다
+            aged["count"] += 1
+            aged["by_maturity"] += _num(r.get("maturity")) is not None
+            pa, pe, m = _price(prices, actual), _price(prices, exp), _num(r.get("maturity"))
+            aged["items"].append({"animal_no": r.get("animal_no"), "year": r.get("slaughter_year"), "month_age": _num(r.get("month_age")),
+                                  "maturity": None if m is None else int(m), "bms": _num(r.get("bms")), "expected": exp, "actual": actual,
+                                  "weight": w, "gap": None if pa is None or pe is None else int(round((pe - pa) * w))})
+        elif a < e:                                    # BMS 에 비해 낮게 판정
             pa, pe = _price(prices, actual), _price(prices, exp)
             if pa is None or pe is None:
                 unpriced += 1
                 continue
             down.append({"animal_no": r.get("animal_no"), "bms": _num(r.get("bms")), "expected": exp, "actual": actual,
-                         "weight": w, "loss": int(round((pe - pa) * w))})
+                         "weight": w, "loss": int(round((pe - pa) * w)), "detail": _detail(r)})
         elif a == e and a < RANK["1++"] and _is_band_top(r.get("bms")):
             nxt = BY_RANK[a + 1]
             pa, pn = _price(prices, actual), _price(prices, nxt)
@@ -87,6 +116,11 @@ def quality_loss(rows, prices, top=TOP_N) -> dict:
         "head_count": n, "judged_count": judged, "unpriced_count": unpriced,
         "downgraded": {"count": len(down), "loss_total": sum(i["loss"] for i in down), "items": down[:top]},
         "borderline": {"count": len(border), "gain_total": sum(i["gain"] for i in border), "items": border[:top]},
+        "aged": {**aged, "items": sorted(aged["items"], key=lambda x: (-(x["month_age"] or 0), str(x["animal_no"]))),
+                 "gap_total": sum(i["gap"] or 0 for i in aged["items"]),
+                 "bands": [{"label": lab, "count": len(v), "gap": sum(i["gap"] or 0 for i in v)}
+                           for lab, lo, hi in (("36개월 미만", 0, 36), ("36~59개월", 36, 60), ("60개월 이상", 60, 10 ** 4))
+                           if (v := [i for i in aged["items"] if i["month_age"] is not None and lo <= i["month_age"] < hi])]},
         "low_grade": {"count": low, "rate": round(low * 100.0 / n, 1) if n else 0.0},
     }
 
@@ -109,7 +143,8 @@ def fat_excess(rows) -> dict:
         v = [x for x in (_num(r.get("backfat")) for r in lst) if x is not None]
         return round(sum(v) / len(v), 1) if v else None
 
-    return {"head_count": len(rows), "c_count": len(c), "c_rate": round(len(c) * 100.0 / len(graded), 1) if graded else 0.0,
+    return {"head_count": len(rows), "c_count": len(c), "c_rate": round(len(c) * 100.0 / len(rows), 1) if rows else 0.0,   # 비교표·전국 비율과 같게 등외까지 넣은 전체 두수로 나눈다
+           
             "c_avg_backfat": avg_bf(c), "ab_avg_backfat": avg_bf(ab)}
 
 
@@ -161,29 +196,30 @@ def age_bands(rows, prices, gender, min_n=MIN_N) -> dict:
             "note": "사료비를 빼지 않은 추정 매출 기준입니다. 월당 증가분이 한 달 사료비·관리비보다 작으면 더 키울수록 손해입니다."}
 
 
-def price_table(year, prices=None):
-    """경락단가표와 근거 문구. prices 를 주면 축평원을 묻지 않는다(시험용)."""
-    from . import report_data                       # report_data 도 이 모듈을 쓰므로 여기서 불러 순환을 피한다
-    live = prices if prices is not None else report_data.eumseong_prices(year)
-    if live:
-        return {**report_data.EUMSEONG_PRICES_2025, **live}, f"음성공판장 {year}년 육질등급별 경락단가 (축평원 OpenAPI)"
-    return dict(report_data.EUMSEONG_PRICES_2025), "음성공판장 2025년 육질등급별 낙찰가 (고정값, 실시간 조회 실패로 대체)"
+def price_table(year, prices=None, gender="거세"):
+    """성별에 맞는 경락단가표와 근거 문구. prices 를 주면 그 값으로 덮는다(시험용)."""
+    table, basis = auction.year_table(year, gender)
+    return {**table, **(prices or {})}, basis
 
 
-FIELDS = ("animal_no", "gender", "month_age", "carcass_weight", "grade_quality", "grade_yield", "bms", "backfat", "slaughter_year")
+FIELDS = ("animal_no", "gender", "month_age", "carcass_weight", "grade_quality", "grade_yield", "bms", "backfat", "slaughter_year",
+          "maturity", "meat_color", "fat_color", "texture")
 
 
-def build(conn, farm_id, gender, year=None, prices=None) -> dict:
-    """한 농가·한 성별(+연도)의 놓친 돈·개월령 구간 분석. 출하 자료가 없으면 {'has_data': False}.
+def build(conn, farm_id, gender, year=None, prices=None, years=None, table=None) -> dict:
+    """한 농가·한 성별의 놓친 돈·개월령 구간 분석. year 한 해, 또는 years 여러 해, 둘 다 없으면 전부. 출하 자료가 없으면 {'has_data': False}.
+    table: 이미 받아 둔 (단가표, 근거 문구).
     실패해도 호출한 화면의 다른 부분을 막지 않도록 호출 쪽에서 감싼다."""
-    sql = f"SELECT {', '.join(FIELDS)} FROM shipment_records WHERE farm_id = ? AND gender = ?" + (" AND slaughter_year = ?" if year else "")
-    cur = conn.execute(sql, (farm_id, gender, year) if year else (farm_id, gender))
+    span = [year] if year else list(years or [])
+    sql = (f"SELECT {', '.join(FIELDS)} FROM shipment_records WHERE farm_id = ? AND gender = ?"
+           + (f" AND slaughter_year IN ({','.join('?' * len(span))})" if span else ""))
+    cur = conn.execute(sql, (farm_id, gender, *span))
     rows = [{k: r[k] for k in FIELDS} for r in cur.fetchall()]       # 행은 이름으로 읽는다 (DB 어댑터 행 클래스 공통)
     if not rows:
         return {"has_data": False}
     price_year = year or max((int(r["slaughter_year"]) for r in rows if r["slaughter_year"] is not None), default=None)
-    table, basis = price_table(price_year, prices)
-    return {"has_data": True, "gender": gender, "year": year, "price_basis": basis,
+    table, basis = table or price_table(price_year, prices, gender)
+    return {"has_data": True, "gender": gender, "year": year, "years": span, "price_basis": basis,
             "quality": quality_loss(rows, table), "fat": fat_excess(rows), "age": age_bands(rows, table, gender)}
 
 
@@ -194,6 +230,7 @@ def for_prompt(loss: dict) -> dict:
     q = loss["quality"]
     return {"가격_기준": loss["price_basis"], "출하두수": q["head_count"],
             "BMS보다_낮게_판정된_개체": {"두수": q["downgraded"]["count"], "추정_손실_합계원": q["downgraded"]["loss_total"]},
+            "성숙도_때문에_등급이_내려간_고령암소": {"두수": q["aged"]["count"], "설명": "나이에 따른 하향이라 손실 금액에 넣지 않음"},
             "BMS_한단계만_오르면_등급상승_개체": {"두수": q["borderline"]["count"], "추정_이득_합계원": q["borderline"]["gain_total"]},
             "3등급_이하": q["low_grade"], "육량등급_C_과비": loss["fat"],
             "개월령_구간별_추정매출_사료비_제외": loss["age"]}

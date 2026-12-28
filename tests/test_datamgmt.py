@@ -155,6 +155,15 @@ class FarmEditTest(unittest.TestCase):
         r = dm.update_farm(self.conn, 1, {"name": "나농가", "address": "", "total_heads": 5, "confirm_duplicate": True})
         self.assertEqual(r["name"], "나농가")
 
+    def test_visit_csv_carries_the_survey(self):
+        import json
+        self.conn.execute("DELETE FROM field_surveys")
+        self.conn.execute("INSERT INTO field_surveys (visit_id, survey_data) VALUES (5, ?)",
+                          (json.dumps({"floorCondition": "미흡", "feed_matrix": {"육성우": {"조사료 품목": "볏짚"}}}, ensure_ascii=False),))
+        rows = list(csv.reader(io.StringIO(dm.csv_bytes(self.conn, "visits", 2).decode("utf-8-sig"))))
+        by = {r[0]: dict(zip(rows[0], r)) for r in rows[1:]}
+        self.assertEqual((by["5"]["조사 축사바닥 상태"], by["5"]["사료 육성우 조사료 품목"], by["6"]["조사 축사바닥 상태"]), ("미흡", "볏짚", ""))
+
     # --- 조합원번호 수정 ---
     def _code(self, fid=1):
         return self.conn.execute("SELECT farm_code FROM farms WHERE id=?", (fid,)).fetchone()[0]

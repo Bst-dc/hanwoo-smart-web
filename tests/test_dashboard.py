@@ -166,8 +166,8 @@ class CowAgeSplitTest(unittest.TestCase):
 
     def test_bands(self):
         bands = {b["band"]: b for b in self.d["cow_age"]}
-        self.assertEqual(list(bands), ["36개월 미만", "36개월 이상"])
-        lo, hi = bands["36개월 미만"], bands["36개월 이상"]
+        self.assertEqual(list(bands), ["36개월 미만", "36~59개월"])
+        lo, hi = bands["36개월 미만"], bands["36~59개월"]
         self.assertEqual((lo["heads"], lo["carcass_weight"], lo["q1plus"], lo["month_age"]), (2, 360.0, 100.0, 33.0))
         self.assertEqual((hi["heads"], hi["carcass_weight"], hi["q1plus"], hi["month_age"]), (1, 400.0, 0.0, 36.0))
 

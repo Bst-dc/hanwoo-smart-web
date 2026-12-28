@@ -240,6 +240,7 @@ _METRIC = {
     "backfat": ("등지방두께", "mm", True), "q1plus": ("1+ 이상 출현율", "%p", False), "c_grade": ("육량 C등급 비율", "%p", True),
     "month_age": ("출하월령", "개월", True),
 }
+NEUTRAL = ("비슷", "두수 적음", "참고")      # shipments 의 판정 중 좋고 나쁨을 말하지 않는 것
 _KPI = ["bms", "carcass_weight", "q1plus", "month_age"]
 
 
@@ -258,17 +259,21 @@ def _sentence(key: str, diff: float) -> str:
     return f"{name}{_josa(name)} 전국보다 {amount} {word}."
 
 
-def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: str = "", low_backfat: bool = False) -> dict:
-    """values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지.
+def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: str = "", low_backfat: bool = False,
+            judged: dict | None = None) -> dict:
+    """judged: 비교표 판정 {key: 진단 문구}. '비슷'·'두수 적음'·'참고'인 항목은 잘된 점·보완할 점에 넣지 않아 표와 어긋나지 않게 한다.
+    values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지.
     low_backfat: 비교표가 등지방을 '개선필요'로 판정한 경우(도체중·BMS·등심 중 2개 이상이 낮고 등지방도 낮음 — shipments._flag_low_backfat).
     이때 등지방이 낮다는 것은 '잘된 점'이 아니므로 '함께 볼 점'으로 보내, 같은 쪽의 표 판정과 어긋나지 않게 한다."""
+    judged = judged or {}
+    few = "두수 적음" in judged.values()
     good, watch = [], []
     for key, (_, _, lower) in _METRIC.items():
         f, n = values.get(key), national.get(key)
         if f is None or n is None or not n:
             continue
         d = float(f) - float(n)
-        if abs(d) < 0.05:
+        if abs(d) < 0.05 or judged.get(key) in NEUTRAL or (key == "backfat" and d > 0 and judged.get(key) == "적정"):
             continue
         better = d < 0 if lower else d > 0
         if key == "backfat" and low_backfat and d < 0:
@@ -292,8 +297,11 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
         watch.append(f"{span}근내지방도 하위 {sp['bms_bottom_n']}두가 농가 평균을 {sp['bms_lift']:.1f} 끌어내립니다.")
     if sp.get("has_data") and sp["lift"] >= 5:
         watch.append(f"{span}도체중 하위 {sp['bottom_n']}두가 농가 평균을 {sp['lift']:.1f} kg 끌어내립니다.")
+    if few:
+        watch.insert(0, "비교한 해의 출하가 5두 미만이라 한두 마리에 평균이 크게 흔들립니다. 판정하지 않았으니 최근 3년 성적을 함께 보세요.")
     if not watch:
-        watch.append("모든 항목이 전국 평균 이상입니다. 지금 관리를 유지하세요.")
+        watch.append("전국 평균보다 뚜렷하게 못한 항목이 없습니다. 지금 관리를 유지하세요." if judged
+                     else "모든 항목이 전국 평균 이상입니다. 지금 관리를 유지하세요.")
     kpis = []
     for key in _KPI:
         name, unit, lower = _METRIC[key]
@@ -301,11 +309,12 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
         d = None if f is None or n is None else round(float(f) - float(n), 1)
         kpis.append({"key": key, "label": "1+등급 이상" if key == "q1plus" else name, "unit": "%" if key == "q1plus" else (unit or "BMS"),
                      "farm": None if f is None else float(f), "national": None if n is None else float(n), "diff": d,
-                     "good": None if d is None else (d <= 0 if lower else d >= 0)})
+                     "good": None if d is None or judged.get(key) in NEUTRAL else (d <= 0 if lower else d >= 0)})
     return {"kpis": kpis, "good": good, "watch": watch}
 
 
-def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: dict, national: dict, trend: dict | None, low_backfat: bool = False) -> dict:
+def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: dict, national: dict, trend: dict | None, low_backfat: bool = False,
+          judged: dict | None = None) -> dict:
     """화면·인쇄용 묶음. years: 최근 3년(오름차순). values/national: 전국 1:1 비교(한 해)의 농가값·전국값 — 한 장 요약용.
     한 부분이 실패해도 나머지는 보이게 부분마다 따로 잡는다."""
     years = sorted(years or [])
@@ -336,7 +345,7 @@ def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: 
         log.warning("육량등급 원인 계산 실패 (%s)", type(e).__name__)
         out["yield_cause"] = None
     try:
-        out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "", low_backfat=low_backfat)
+        out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "", low_backfat=low_backfat, judged=judged)
     except Exception as e:                       # noqa: BLE001
         log.warning("한 장 요약 계산 실패 (%s)", type(e).__name__)
         out["summary"] = None

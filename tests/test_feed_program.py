@@ -128,7 +128,7 @@ class PromptTest(unittest.TestCase):
         p = fake_program()
         feed = {"program": fp.program_text(p), "comparison": fp.compare(p, {})}
         for kb in ("", "자료 본문"):
-            system, prompt = ai_report.build_request("가농가", {}, {}, kb, "", feed)
+            system, prompt = ai_report.build_request({}, {}, kb, "", feed)
             self.assertIn("대구축협 고급육생산프로그램 기준", system[0]["text"])
             self.assertIn("암소 비육 프로그램은 없습니다", system[0]["text"])
             self.assertEqual(system[-1]["text"], feed["program"])
@@ -137,7 +137,7 @@ class PromptTest(unittest.TestCase):
             self.assertIn("대구축협 고급육생산프로그램, 농촌진흥청", prompt)
 
     def test_without_feed_prompt_is_unchanged(self):
-        system, prompt = ai_report.build_request("가농가", {}, {}, "")
+        system, prompt = ai_report.build_request({}, {}, "")
         self.assertNotIn("대구축협", system[0]["text"] + prompt)
         self.assertIn("(농촌진흥청 국립축산과학원 사양표준 인용 및 축협", prompt)
 

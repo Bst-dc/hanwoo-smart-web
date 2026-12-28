@@ -5,6 +5,7 @@
 - 신규 농가: 이름이나 조합원번호가 기존 농가와 정확히 같으면 확인을 받는다 (같은 농가가 둘로 쪼개지면
   출하성적과 조사표가 서로 연결되지 않는다). 조합원번호를 비우면 기존 앱처럼 F + 숫자 4자리를 붙인다.
 """
+import json
 import logging
 import os
 import tempfile
@@ -47,13 +48,35 @@ def frame(conn, kind: str, farm_id: int | None) -> pd.DataFrame:
 CSV_NAMES = {"farms": "농가목록_DB.csv", "shipments": "출하성적_전체_DB.csv", "visits": "현장방문이력_전체_DB.csv"}
 
 
+def _with_survey(conn, df: pd.DataFrame) -> pd.DataFrame:
+    """방문이력에 조사표 내용을 한 칸씩 붙인다(예전에는 옛 앱의 네 칸만 나가 새 조사 내용이 빠졌다)."""
+    from . import report_data, surveys
+    data = {}
+    for vid, text in conn.execute("SELECT visit_id, survey_data FROM field_surveys WHERE survey_data IS NOT NULL").fetchall():
+        try:
+            d = json.loads(text)
+        except (TypeError, ValueError):
+            continue
+        data[vid] = d if isinstance(d, dict) else {}
+    rows = [data.get(v, {}) for v in df["방문ID"]]
+    cols = {}
+    for k in surveys.FIELDS:
+        if k == "feed_matrix":
+            for st in surveys.FEED_STAGES:
+                for row in surveys.FEED_ROWS:
+                    cols[f"사료 {st} {row}"] = [((r.get(k) or {}).get(st) or {}).get(row) for r in rows]
+        else:
+            cols[f"조사 {report_data.SURVEY_FIELD_LABELS[k]}"] = [r.get(k) for r in rows]
+    return pd.concat([df, pd.DataFrame(cols, index=df.index, dtype=object)], axis=1)
+
+
 def _csv_safe(v):
     """엑셀이 =, +, -, @ 로 시작하는 글자를 수식으로 실행하지 못하게 앞에 작은따옴표를 붙인다(수식 인젝션 방지)."""
     return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
 def csv_bytes(conn, kind: str, farm_id: int | None) -> bytes:
-    df = frame(conn, kind, farm_id)
+    df = _with_survey(conn, frame(conn, kind, farm_id)) if kind == "visits" else frame(conn, kind, farm_id)
     for c in df.columns:
         if df[c].dtype == object:
             df[c] = df[c].map(_csv_safe)

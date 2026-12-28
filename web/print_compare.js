@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=1c16951183";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=1c16951183";
+import { esc, num } from "./api.js?v=946c1aa440";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=946c1aa440";
 
 const CSS = `
 /* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.
@@ -71,7 +71,7 @@ td.l { text-align: left; white-space: nowrap; }
 
 // 판정 글자: 좋음 · 보통 · 보완 세 단계로 쉽게 (서버 진단 문구 → 세 단계). '적정'은 보통, '-'는 그대로.
 const BEST = new Set(["우수 (▲)", "우수 (▼)", "단기출하 (우수)"]);
-const judge = (t) => (t === "-" ? ["-", "mid"] : BEST.has(t) ? ["좋음", "good"] : t === "적정" ? ["보통", "mid"] : ["보완", "fix"]);
+const judge = (t) => (["-", "비슷", "두수 적음", "참고"].includes(t) ? [t, "mid"] : BEST.has(t) ? ["좋음", "good"] : t === "적정" ? ["보통", "mid"] : ["보완", "fix"]);
 
 function compareTable(rows) {
   // 첫 칸은 줄 머리글(th scope=row) — 화면 읽기 프로그램이 값마다 어느 평가항목인지 알려 준다
@@ -81,7 +81,7 @@ function compareTable(rows) {
     return `<tr><th scope="row">${esc(r.item)}</th><td class="num mine">${esc(r.farm)}</td><td class="num">${esc(r.national)}</td><td class="num">${esc(r.diff)}</td><td class="judge ${cls}">${word}</td></tr>`; }).join("")}</tbody></table>`;
 }
 
-// 암소 월령별 성적(12-21): 전국(암소 전체) 한 줄 + 농가 암소 전체·36개월 미만·이상. 전국에는 월령 구분이 없다.
+// 암소 월령별 성적: 전국(암소 전체) 한 줄 + 농가 암소 전체·36개월 미만·36~59개월·60개월 이상. 전국에는 월령 구분이 없다.
 function cowAgeTable(ca) {
   const keys = ["carcass_weight", "bms", "ribeye", "backfat", "q1plus", "month_age"];
   const v = (x) => (x === null || x === undefined ? "-" : Number(x).toFixed(1));
@@ -90,7 +90,7 @@ function cowAgeTable(ca) {
   return `<table class="data cow-age"><colgroup><col style="width:24%"><col style="width:8%"><col span="6"></colgroup><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>
     ${tr("전국 암소 전체", "-", ca.national, "nat")}
     ${ca.rows.map((r) => tr(r.band === "암소 전체" ? "우리 농가 전체" : `└ ${r.band}`, `${num(r.heads)}두`, r, r.band === "암소 전체" ? "mine" : "")).join("")}
-  </tbody></table><p class="note">36개월은 '이상'에 넣었습니다. 전국 통계에는 월령 구분이 없어 전국은 암소 전체 평균만 적었습니다.${ca.unknown ? ` 월령이 없는 ${num(ca.unknown)}두는 구간에서 뺐습니다.` : ""}</p>`;
+  </tbody></table><p class="note">36·60개월은 윗구간에 넣었습니다. 전국 통계에는 월령 구분이 없어 전국은 암소 전체 평균만 적었습니다.${ca.unknown ? ` 월령이 없는 ${num(ca.unknown)}두는 구간에서 뺐습니다.` : ""}</p>`;
 }
 
 function trendTable(t) {
@@ -199,7 +199,7 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   const trendYears = `${d.trend.years[0]}~${d.trend.years.at(-1)}년`;
   const body = [
     `${h2("전국 평균과 성적 비교", `전국 ${esc(d.national_year)}년 평균`)}${compareTable(d.comparison)}`,
-    d.cow_age?.rows?.length ? `${h2("암소 월령별 성적", "도축 월령 36개월 미만·이상")}${cowAgeTable(d.cow_age)}` : "",
+    d.cow_age?.rows?.length ? `${h2("암소 월령별 성적", "도축 월령 36개월 미만 · 36~59개월 · 60개월 이상")}${cowAgeTable(d.cow_age)}` : "",
     sum ? `${h2("잘된 점")}${sum.good.length ? notes(sum.good) : '<p class="notes">전국 평균보다 나은 항목이 없습니다.</p>'}` : "",
     sum ? `${h2("보완할 점")}${notes(sum.watch)}` : "",
     `${h2(`최근 ${d.trend.years.length}년 성적`, `${trendYears}, 연도마다 그 해 전국 평균과 비교`)}${trendTable(d.trend)}`,

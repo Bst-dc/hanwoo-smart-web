@@ -1,8 +1,8 @@
 // 2단계 · 현장방문조사 — 방문 목록, 조사표 새로 쓰기·고치기.
 // 양식(항목·선택지·기본값)은 서버(/api/surveys/form)가 기존 앱과 같게 준다. 여기서는 그리고 값을 모으기만 한다.
-// 선택 항목은 '선택 안 함(null)'으로 둘 수 있고, 그대로 저장하면 서버가 원래 값을 지킨다.
-import { api, card, esc, flash, num, toast } from "../api.js?v=1c16951183";
-import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=1c16951183";
+// 안 적은 칸은 null(미조사)로 저장한다. 사육형태(breedingType)에 맞지 않는 칸은 감춘다.
+import { api, card, esc, flash, num, toast } from "../api.js?v=946c1aa440";
+import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=946c1aa440";
 
 const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false };
 let FORM = null;                                    // 양식은 한 번만 받는다
@@ -63,13 +63,13 @@ function field(f, v) {
     case "int":
     case "float":
       return `<div>${label}<input id="${id}" data-key="${f.key}" data-kind="${f.kind}" type="number" inputmode="${f.kind === "int" ? "numeric" : "decimal"}"
-        step="${f.kind === "int" ? 1 : f.step || "any"}" class="${inputCls} kpi-value" value="${v ?? ""}" required></div>`;
+        step="${f.kind === "int" ? 1 : f.step || "any"}" class="${inputCls} kpi-value" value="${v ?? ""}" placeholder="${esc(f.placeholder || "미조사")}">${hint}</div>`;
     case "select":
       return `<div>${label}<select id="${id}" data-key="${f.key}" class="${inputCls}">
-        <option value="" ${v === null ? "selected" : ""}>(선택 안 함)</option>
+        <option value="" ${v === null ? "selected" : ""}>(미조사)</option>
         ${f.options.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>${hint}</div>`;
     case "radio":
-      return `<div><span class="block text-sm text-muted mb-1">${esc(f.label)}${v === null ? ' <span class="text-xs">(선택 안 함)</span>' : ""}</span>${seg(f.key, f.options, v)}</div>`;
+      return `<div><span class="block text-sm text-muted mb-1">${esc(f.label)}</span>${seg(f.key, f.options, v)}</div>`;
     case "feed":
       return feedCards(v);
     default:
@@ -161,6 +161,27 @@ function weatherHistoryHtml(region) {
 const wxManual = (region) => !!region && !FORM.weather[region];
 
 // ---------------------------------------------------------------- 조사표
+// 적은 칸 수 — 접힌 묶음도 얼마나 적었는지 보이게 한다
+const filled = (v) => !(v === null || v === undefined || v === "");
+const hiddenFor = (f) => !!f.hide_for?.includes(st.values.breedingType);
+function countText(s) {
+  const fs = s.fields.filter((f) => !hiddenFor(f));
+  let n = 0, all = 0;
+  fs.forEach((f) => {
+    if (f.kind !== "feed") { all += 1; n += filled(st.values[f.key]) ? 1 : 0; return; }
+    const cells = Object.values(st.values[f.key] || {}).flatMap((c) => Object.values(c));
+    all += 1; n += cells.some(filled) ? 1 : 0;                  // 사료표는 한 칸으로 센다
+  });
+  return `${n}/${all}칸 적음`;
+}
+function refreshForm(form) {                                   // 사육형태에 맞지 않는 칸은 감추고, 적은 칸 수를 고친다
+  FORM.sections.forEach((s, i) => {
+    s.fields.forEach((f) => { if (f.hide_for) form.querySelector(`[data-field="${f.key}"]`)?.classList.toggle("hidden", hiddenFor(f)); });
+    const c = form.querySelector(`[data-count="${i}"]`);
+    if (c) c.textContent = countText(s);
+  });
+}
+
 function formView(farm) {
   const title = st.meta ? `${st.meta.visit_number}차 방문조사 고치기` : "새 방문조사 작성";
   return `
@@ -174,9 +195,10 @@ function formView(farm) {
     <form id="sv-form" class="mt-3 space-y-3" novalidate>
       ${FORM.sections.map((s, i) => `
         <details class="rounded-2xl bg-white border border-line p-4" ${s.open ? "open" : ""}>
-          <summary class="cursor-pointer font-semibold">${esc(s.title)}</summary>
+          <summary class="cursor-pointer font-semibold">${esc(s.title)}${i === 1 ? "" : ` <span data-count="${i}" class="text-xs font-normal text-muted">${countText(s)}</span>`}</summary>
+          ${i === 2 ? '<p class="text-xs text-muted mt-2">모르는 칸은 비워 두세요. 빈칸은 \'미조사\'로 저장되고, 0 은 정말 0 일 때만 적습니다. 누른 단추를 한 번 더 누르면 지워집니다.</p>' : ""}
           ${i === 1 ? `<p class="text-xs text-muted mt-2">지역을 고르면 그 지역의 날씨가 자동으로 기록됩니다 (저장 값은 ${FORM.weather_year}년 기준, AI 리포트에는 최근 3년 값이 쓰임).</p>` : ""}
-          <div ${i === 1 ? 'id="wx-inputs"' : ""} class="mt-3 grid gap-4 ${i === 1 && !wxManual(st.values.region) ? "hidden " : ""}${s.fields.some((f) => f.kind === "feed" || f.kind === "textarea") ? "" : "sm:grid-cols-2 lg:grid-cols-3"}">${s.fields.map((f) => field(f, st.values[f.key])).join("")}</div>
+          <div ${i === 1 ? 'id="wx-inputs"' : ""} class="mt-3 grid gap-4 ${i === 1 && !wxManual(st.values.region) ? "hidden " : ""}${s.fields.some((f) => f.kind === "feed" || f.kind === "textarea") ? "" : "sm:grid-cols-2 lg:grid-cols-3"}">${s.fields.map((f) => `<div data-field="${f.key}" class="min-w-0${hiddenFor(f) ? " hidden" : ""}">${field(f, st.values[f.key])}</div>`).join("")}</div>
           ${i === 1 ? `<div class="mt-4"><div class="text-sm font-medium mb-1.5">최근 3년 비교</div><div id="wx-history">${weatherHistoryHtml(st.values.region)}</div></div>` : ""}
         </details>`).join("")}
       <div class="savebar z-10 rounded-2xl bg-white/95 border border-line p-3 shadow-lg">
@@ -189,7 +211,7 @@ function readInputs(form) {
   form.querySelectorAll("[data-key]").forEach((el) => {
     const k = el.dataset.key;
     if (el.tagName === "SELECT") st.values[k] = el.value === "" ? null : el.value;
-    else if (el.dataset.kind) st.values[k] = el.value === "" ? "" : Number(el.value);
+    else if (el.dataset.kind) st.values[k] = el.value === "" ? null : Number(el.value);
     else st.values[k] = el.value;
   });
   form.querySelectorAll("[data-feed]").forEach((el) => { st.values.feed_matrix[el.dataset.feed][el.dataset.row] = el.value; });
@@ -202,11 +224,11 @@ function showMissing(form, f) {
   form.querySelectorAll(".field-missing").forEach((x) => x.classList.remove("field-missing"));
   const input = form.querySelector(`[data-key="${f.key}"]`);
   if (!input) {
-    flash(errBox(`'${f.label}' 칸이 비어 있습니다. 값을 넣어주세요 (없으면 0).`));
+    flash(errBox(`'${f.label}' 칸이 비어 있습니다. 값을 넣어주세요.`));
     window.scrollTo(0, 0);
     return;
   }
-  flash(errBox(`'${f.label}' 칸이 비어 있습니다${section ? ` (${section.title})` : ""}. 칸으로 이동했으니 값을 넣어주세요 (없으면 0).`));
+  flash(errBox(`'${f.label}' 칸이 비어 있습니다${section ? ` (${section.title})` : ""}. 칸으로 이동했으니 값을 넣어주세요.`));
   const details = input.closest("details");
   if (details) details.open = true;
   input.classList.add("field-missing");
@@ -217,6 +239,7 @@ function showMissing(form, f) {
 function bindForm(el, farm, rerender) {
   const form = el.querySelector("#sv-form");
   form.addEventListener("input", (e) => { e.target.classList?.remove("field-missing"); setDirty(true); scheduleDraft(form); });
+  form.addEventListener("change", () => { readInputs(form); refreshForm(form); });
   form.addEventListener("change", (e) => {
     setDirty(true);
     scheduleDraft(form);
@@ -224,7 +247,7 @@ function bindForm(el, farm, rerender) {
       const wd = FORM.weather[e.target.value] || {};
       Object.entries(FORM.weather_fields).forEach(([k, wk]) => {
         const box = form.querySelector(`[data-key="${k}"]`);
-        if (box) box.value = wd[wk] ?? 0;
+        if (box) box.value = wd[wk] ?? "";
       });
       form.querySelector("#wx-inputs")?.classList.toggle("hidden", !wxManual(e.target.value));
       const hist = form.querySelector("#wx-history");
@@ -240,8 +263,8 @@ function bindForm(el, farm, rerender) {
       now = st.values.feed_matrix[stage][row] === val ? "" : val;
       st.values.feed_matrix[stage][row] = now;
     } else {
-      now = val;
-      st.values[key] = val;
+      now = st.values[key] === val ? null : val;             // 같은 것을 또 누르면 미조사로 되돌린다
+      st.values[key] = now;
     }
     b.parentElement.querySelectorAll(".seg").forEach((x) => {
       const on = x.dataset.val === now;
@@ -249,6 +272,7 @@ function bindForm(el, farm, rerender) {
       x.classList.toggle("bg-brand", on); x.classList.toggle("text-white", on); x.classList.toggle("border-brand", on); x.classList.toggle("font-semibold", on);
       x.classList.toggle("bg-white", !on); x.classList.toggle("border-line", !on); x.classList.toggle("text-muted", !on);
     });
+    refreshForm(form);
     setDirty(true);
     scheduleDraft(form);
   }));
@@ -270,7 +294,7 @@ function bindForm(el, farm, rerender) {
     e.preventDefault();
     if (st.saving) return;
     readInputs(form);
-    const missing = FORM.sections.flatMap((s) => s.fields).find((f) => (f.kind === "int" || f.kind === "float" || f.kind === "date") && st.values[f.key] === "");
+    const missing = FORM.sections.flatMap((s) => s.fields).find((f) => f.kind === "date" && !st.values[f.key]);   // 날짜 말고는 비워도 된다(미조사)
     if (missing) { showMissing(form, missing); return; }
     const saveBtn = el.querySelector("#sv-save");
     const draftIds = [st.farmId, st.meta?.id];
