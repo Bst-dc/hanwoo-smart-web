@@ -54,7 +54,7 @@ TREND_METRICS = [
 
 # 판정(2026-12-28): 몇 두 안 되거나, 차이가 소마다 들쭉날쭉한 정도에 견줘 작으면 우수·미흡으로 단정하지 않는다.
 MIN_JUDGE = 5               # 이 두수 미만이면 '두수 적음'
-FEW, SIMILAR, REFER = "두수 적음", "비슷", "참고"
+FEW, SIMILAR, REFER = "두수 적음", "평균 수준", "참고"
 # 표준편차의 하한 — 몇 두가 우연히 비슷하면 편차가 0 에 가까워져 작은 차이도 크게 보인다. 조합 농가 안 편차의 하위 25% 값(2026-12-28 집계).
 MIN_SD = {"거세": {"carcass_weight": 41, "bms": 1.5, "ribeye": 9, "backfat": 3.7, "month_age": 1.2},
           "암": {"carcass_weight": 38, "bms": 1.5, "ribeye": 10, "backfat": 3.6, "month_age": 13}}

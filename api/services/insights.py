@@ -240,7 +240,7 @@ _METRIC = {
     "backfat": ("등지방두께", "mm", True), "q1plus": ("1+ 이상 출현율", "%p", False), "c_grade": ("육량 C등급 비율", "%p", True),
     "month_age": ("출하월령", "개월", True),
 }
-NEUTRAL = ("비슷", "두수 적음", "참고")      # shipments 의 판정 중 좋고 나쁨을 말하지 않는 것
+NEUTRAL = ("평균 수준", "두수 적음", "참고")      # shipments 의 판정 중 좋고 나쁨을 말하지 않는 것
 _KPI = ["bms", "carcass_weight", "q1plus", "month_age"]
 
 
@@ -261,7 +261,7 @@ def _sentence(key: str, diff: float) -> str:
 
 def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: str = "", low_backfat: bool = False,
             judged: dict | None = None) -> dict:
-    """judged: 비교표 판정 {key: 진단 문구}. '비슷'·'두수 적음'·'참고'인 항목은 잘된 점·보완할 점에 넣지 않아 표와 어긋나지 않게 한다.
+    """judged: 비교표 판정 {key: 진단 문구}. '평균 수준'·'두수 적음'·'참고'인 항목은 잘된 점·보완할 점에 넣지 않아 표와 어긋나지 않게 한다.
     values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지.
     low_backfat: 비교표가 등지방을 '개선필요'로 판정한 경우(도체중·BMS·등심 중 2개 이상이 낮고 등지방도 낮음 — shipments._flag_low_backfat).
     이때 등지방이 낮다는 것은 '잘된 점'이 아니므로 '함께 볼 점'으로 보내, 같은 쪽의 표 판정과 어긋나지 않게 한다."""

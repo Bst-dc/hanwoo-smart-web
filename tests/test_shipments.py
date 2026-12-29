@@ -154,7 +154,7 @@ class ShipmentsTest(unittest.TestCase):
 
 
 class JudgeTest(unittest.TestCase):
-    """두수와 개체 편차를 보고 '비슷'·'두수 적음'을 가린다."""
+    """두수와 개체 편차를 보고 '평균 수준'·'두수 적음'을 가린다."""
 
     def farm(self, weights, gender="거세", bms=6, backfat=12.4, survey=None, year=2025):
         national_stats._cache.update(at=0.0, stats=None, source=None)
@@ -177,14 +177,14 @@ class JudgeTest(unittest.TestCase):
 
     def test_small_gap_is_similar_and_big_gap_is_judged(self):
         g, d = self.diag(self.farm([460, 500] * 5))                  # 평균 480, 전국 478.1 → 1.9kg 차이
-        self.assertEqual(g["carcass_weight"], "비슷")
+        self.assertEqual(g["carcass_weight"], "평균 수준")
         self.assertNotIn("도체중", " ".join(d["insights"]["summary"]["good"]))    # 요약도 표와 같은 말을 한다
         self.assertIsNone(next(k for k in d["insights"]["summary"]["kpis"] if k["key"] == "carcass_weight")["good"])
         g, d = self.diag(self.farm([400, 420] * 5))                  # 평균 410 → 68kg 가볍다
         self.assertEqual(g["carcass_weight"], "미흡 (▼)")
 
     def test_identical_animals_do_not_make_tiny_gaps_look_real(self):
-        self.assertEqual(self.diag(self.farm([470] * 5))[0]["carcass_weight"], "비슷")       # 편차 0 이어도 하한을 쓴다
+        self.assertEqual(self.diag(self.farm([470] * 5))[0]["carcass_weight"], "평균 수준")       # 편차 0 이어도 하한을 쓴다
 
     def test_under_five_heads_is_not_judged(self):
         g, d = self.diag(self.farm([300] * 4))

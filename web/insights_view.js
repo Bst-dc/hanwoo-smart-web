@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=946c1aa440";
+import { esc } from "./api.js?v=8b8cf7e63a";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -288,5 +288,5 @@ export function summaryHtml(s, { editable = false } = {}) {
     <div class="kpis">${s.kpis.map(kpi).join("")}</div>
     <div class="two"><div><h4>잘된 점</h4>${s.good.length ? list(s.good) : '<p class="note">전국 평균보다 뚜렷하게 나은 항목이 없습니다.</p>'}</div>
       <div><h4>보완할 점</h4>${list(s.watch)}</div></div>
-    <p class="note">▲ 전국보다 좋음, ▼ 전국보다 나쁨 (출하월령은 짧을수록 좋음). 표시가 없으면 비슷하거나 두수가 적어 판정하지 않은 것</p></div>`;
+    <p class="note">▲ 전국보다 좋음, ▼ 전국보다 나쁨 (출하월령은 짧을수록 좋음). 표시가 없으면 평균 수준이거나 두수가 적어 판정하지 않은 것</p></div>`;
 }

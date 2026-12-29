@@ -1,12 +1,12 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=946c1aa440";
-import { keep, lineChart } from "../charts.js?v=946c1aa440";
-import { renderInput } from "./shipment_input.js?v=946c1aa440";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=946c1aa440";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=946c1aa440";
+import { api, card, esc, num, table } from "../api.js?v=8b8cf7e63a";
+import { keep, lineChart } from "../charts.js?v=8b8cf7e63a";
+import { renderInput } from "./shipment_input.js?v=8b8cf7e63a";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=8b8cf7e63a";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=8b8cf7e63a";
 const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
-const NEUTRAL = new Set(["-", "비슷", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
+const NEUTRAL = new Set(["-", "평균 수준", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
 
@@ -15,7 +15,7 @@ const filters = { farmId: null, year: "", gender: "", inputOpen: null };
 
 function badge(text) {
   const tone = NEUTRAL.has(text) ? "bg-panel text-muted" : GOOD.has(text) ? "bg-brand-tint text-pos" : "bg-[#FBEDE8] text-neg";
-  return `<span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${tone}">${esc(text)}</span>`;
+  return `<span class="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${tone}">${esc(text)}</span>`;
 }
 
 // 전국 1:1 비교: 넓은 화면이라 항목마다 한 줄 — 평가항목 · 농가 · 전국 · 격차 · 진단
@@ -29,7 +29,7 @@ function comparisonTable(rows) {
       <td class="py-2.5 px-2 text-right kpi-value text-muted whitespace-nowrap">${esc(r.national)}</td>
       <td class="py-2.5 px-2 text-right kpi-value font-semibold whitespace-nowrap ${NEUTRAL.has(r.diagnosis) || GOOD.has(r.diagnosis) ? "text-ink" : "text-neg"}">${esc(r.diff)}</td>
       <td class="py-2.5 px-2 text-right">${badge(r.diagnosis)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="text-xs text-muted mt-2">'비슷'은 차이가 작아 우연일 수 있는 경우입니다. 출하 두수가 적을수록 '비슷'의 폭이 넓어집니다. 5두 미만이면 판정하지 않습니다.</p>`;
+    <p class="text-xs text-muted mt-2">'평균 수준'은 차이가 작아 우연일 수 있는 경우입니다. 출하 두수가 적을수록 '평균 수준'의 폭이 넓어집니다. 5두 미만이면 판정하지 않습니다.</p>`;
 }
 
 // 전국보다 못한 항목과 함께 볼 마지막 현장조사 기록. 원인을 단정하지 않는다.
@@ -123,7 +123,7 @@ function alertCard(a) {
   const drop = a.drop === null ? "판정 불가 (직전 해 두수 부족)" : a.drop ? `<b class="text-neg">유의한 하락</b>` : "유의한 하락 없음";
   const prev = a.prev_bms === null ? "" : `직전 해 ${fx(a.prev_bms)} → ${fx(a.bms)} (${a.change > 0 ? "+" : ""}${fx(a.change)}) · `;
   return card(`<div class="flex items-center justify-between gap-2"><h3 class="font-bold">근내지방도 신호 <span class="text-sm font-normal text-muted">(${a.year}년)</span></h3>
-      <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${tone}">전국 대비 ${esc(a.tier_label)}</span></div>
+      <span class="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${tone}">전국 대비 ${esc(a.tier_label)}</span></div>
     <div class="kpi-value text-sm mt-2">농가 <b>${fx(a.bms)}</b> · 전국 ${fx(a.national, 1)} · 격차 <b class="${a.diff < 0 ? "text-neg" : "text-ink"}">${a.diff > 0 ? "+" : ""}${fx(a.diff)}</b> · ${num(a.n_head)}두</div>
     <div class="text-sm text-muted mt-1">${prev}${drop} · 위험 지수 ${fx(a.risk)}</div>
     <p class="text-xs text-muted mt-2">조합 출하성적 분석앱이 조합 전체 출하 자료(거세우)로 계산해 보낸 값입니다 (${esc(a.updated_at)} 갱신). 아래 1:1 비교와 자료 범위가 달라 숫자가 조금 다를 수 있습니다.</p>`);
