@@ -85,14 +85,14 @@ class ShipmentsTest(unittest.TestCase):
         def rows(**d):
             base = {"carcass_weight": 1.0, "bms": 1.0, "ribeye": 1.0, "backfat": 1.0}
             base.update(d)
-            return base, [{"item": "등지방두께 (mm)", "diagnosis": "적정"}]
+            return base, [{"item": "등지방두께 (mm)", "diagnosis": "보통"}]
         for diffs, expect in [
-            (dict(carcass_weight=-1, bms=-1, backfat=-0.5), "개선필요"),             # 2개 낮음 + 등지방 낮음
-            (dict(carcass_weight=-1, bms=-1, ribeye=-1, backfat=-0.1), "개선필요"),  # 3개 낮음
-            (dict(carcass_weight=-1, backfat=-0.5), "적정"),                          # 1개만 낮음
-            (dict(carcass_weight=-1, bms=-1, backfat=0.5), "적정"),                   # 등지방이 낮지 않음
-            (dict(carcass_weight=-1, bms=-1, backfat=0.0), "적정"),                   # 같으면 낮은 게 아님
-            (dict(carcass_weight=-1, bms=None, ribeye=-1, backfat=None), "적정"),     # 등지방 값 없음
+            (dict(carcass_weight=-1, bms=-1, backfat=-0.5), "보완 필요"),             # 2개 낮음 + 등지방 낮음
+            (dict(carcass_weight=-1, bms=-1, ribeye=-1, backfat=-0.1), "보완 필요"),  # 3개 낮음
+            (dict(carcass_weight=-1, backfat=-0.5), "보통"),                          # 1개만 낮음
+            (dict(carcass_weight=-1, bms=-1, backfat=0.5), "보통"),                   # 등지방이 낮지 않음
+            (dict(carcass_weight=-1, bms=-1, backfat=0.0), "보통"),                   # 같으면 낮은 게 아님
+            (dict(carcass_weight=-1, bms=None, ribeye=-1, backfat=None), "보통"),     # 등지방 값 없음
         ]:
             d, comp = rows(**diffs)
             shipments._flag_low_backfat(comp, d)
@@ -181,7 +181,7 @@ class JudgeTest(unittest.TestCase):
         self.assertNotIn("도체중", " ".join(d["insights"]["summary"]["good"]))    # 요약도 표와 같은 말을 한다
         self.assertIsNone(next(k for k in d["insights"]["summary"]["kpis"] if k["key"] == "carcass_weight")["good"])
         g, d = self.diag(self.farm([400, 420] * 5))                  # 평균 410 → 68kg 가볍다
-        self.assertEqual(g["carcass_weight"], "미흡 (▼)")
+        self.assertEqual(g["carcass_weight"], "보완 필요")
 
     def test_identical_animals_do_not_make_tiny_gaps_look_real(self):
         self.assertEqual(self.diag(self.farm([470] * 5))[0]["carcass_weight"], "평균 수준")       # 편차 0 이어도 하한을 쓴다
@@ -194,7 +194,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_slightly_thick_backfat_reads_the_same_in_table_and_summary(self):
         g, d = self.diag(self.farm([478] * 100, backfat=13.3))       # +0.9mm, 두수가 많아 우연 폭 밖
-        self.assertEqual(g["backfat"], "적정")
+        self.assertEqual(g["backfat"], "보통")
         self.assertNotIn("등지방", " ".join(d["insights"]["summary"]["watch"]))
 
     def test_cow_age_is_reference_only(self):

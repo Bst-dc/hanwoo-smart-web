@@ -55,6 +55,7 @@ TREND_METRICS = [
 # 판정(2026-12-28): 몇 두 안 되거나, 차이가 소마다 들쭉날쭉한 정도에 견줘 작으면 우수·미흡으로 단정하지 않는다.
 MIN_JUDGE = 5               # 이 두수 미만이면 '두수 적음'
 FEW, SIMILAR, REFER = "두수 적음", "평균 수준", "참고"
+GOOD, NORMAL, FIX = "좋음", "보통", "보완 필요"         # 화면·인쇄물이 같은 말을 쓴다(2026-12-29)
 # 표준편차의 하한 — 몇 두가 우연히 비슷하면 편차가 0 에 가까워져 작은 차이도 크게 보인다. 조합 농가 안 편차의 하위 25% 값(2026-12-28 집계).
 MIN_SD = {"거세": {"carcass_weight": 41, "bms": 1.5, "ribeye": 9, "backfat": 3.7, "month_age": 1.2},
           "암": {"carcass_weight": 38, "bms": 1.5, "ribeye": 10, "backfat": 3.6, "month_age": 13}}
@@ -104,12 +105,12 @@ def _nat_value(nat_g: dict, key: str, year: int):
 
 
 def _flag_low_backfat(comparison, d):
-    """도체중·BMS·등심단면적 중 2개 이상이 전국 평균보다 낮고 등지방도 낮으면, 등지방 행 진단을 '개선필요'로 바꾼다."""
+    """도체중·BMS·등심단면적 중 2개 이상이 전국 평균보다 낮고 등지방도 낮으면, 등지방 행 진단을 '보완 필요'로 바꾼다."""
     below = sum(1 for k in ("carcass_weight", "bms", "ribeye") if d[k] is not None and d[k] < 0)
     if below >= 2 and d["backfat"] is not None and d["backfat"] < 0:
         for c in comparison:
             if c["item"].startswith("등지방두께") and c["diagnosis"] not in (FEW, SIMILAR):
-                c["diagnosis"] = "개선필요"
+                c["diagnosis"] = FIX
 
 
 def farm_info(conn, farm_id: int):
@@ -231,13 +232,13 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
     out["national_year"] = cy
     out["few"] = few
     out["comparison"] = [
-        row("도체중 (kg)", "carcass_weight", "우수 (▲)", "미흡 (▼)"),
-        row("근내지방도 (BMS)", "bms", "우수 (▲)", "미흡 (▼)"),
-        row("등심단면적 (㎠)", "ribeye", "우수 (▲)", "미흡 (▼)"),
-        row("등지방두께 (mm)", "backfat", "적정", "과비주의 (과다)", lambda x: x <= 1.0),
-        row("1+이상 출현율 (%)", "q1plus", "우수 (▲)", "개선필요"),
-        row("C등급 출현율 (%)", "c_grade", "우수 (▼)", "개선필요 (▲)", lambda x: x <= 0),
-        row("출하월령 (개월)", "month_age", "단기출하 (우수)", "지연출하", lambda x: x <= 0),
+        row("도체중 (kg)", "carcass_weight", GOOD, FIX),
+        row("근내지방도 (BMS)", "bms", GOOD, FIX),
+        row("등심단면적 (㎠)", "ribeye", GOOD, FIX),
+        row("등지방두께 (mm)", "backfat", NORMAL, FIX, lambda x: x <= 1.0),     # 두꺼워도, (아래 규칙으로) 얇아도 '보완 필요'. '좋음'은 없다
+        row("1+이상 출현율 (%)", "q1plus", GOOD, FIX),
+        row("C등급 출현율 (%)", "c_grade", GOOD, FIX, lambda x: x <= 0),
+        row("출하월령 (개월)", "month_age", GOOD, FIX, lambda x: x <= 0),
     ]
     unsure = {c["key"] for c in out["comparison"] if c["diagnosis"] in (FEW, SIMILAR)}     # 뚜렷하게 낮은 항목만 센다
     _flag_low_backfat(out["comparison"], {k: None if k in unsure else v for k, v in d.items()})
@@ -294,7 +295,8 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
     # 등급 분포·개체 편차·한 장 요약 (2026-12). 실패해도 위 비교 화면은 그대로 보인다.
     try:
         # 범위는 '최근 3년 추이'와 같은 해들(비교 성별). 전국 값은 그 해들의 평균 — insights.py 머리말 참고
-        low_backfat = any(c["item"].startswith("등지방두께") and c["diagnosis"] == "개선필요" for c in out["comparison"])
+        # '보완 필요'는 두꺼울 때도 붙으므로, 얇아서 붙은 것은 전국보다 낮은지로 가린다
+        low_backfat = d["backfat"] is not None and d["backfat"] < 0 and any(c["key"] == "backfat" and c["diagnosis"] == FIX for c in out["comparison"])
         out["insights"] = insights.build(conn, farm_id, cmp_gender, recent, nat, s, n,
                                          {k: v["farm"] for k, v in out["trend"]["series"].items()}, low_backfat=low_backfat,
                                          judged={c["key"]: c["diagnosis"] for c in out["comparison"]})

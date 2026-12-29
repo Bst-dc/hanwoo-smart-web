@@ -255,7 +255,9 @@ def _sentence(key: str, diff: float) -> str:
     amount = f"{abs(diff):.1f}{(' ' + unit) if unit and unit != '%p' else unit}"
     if key == "month_age":
         return f"출하월령이 전국보다 {amount} {'빠릅니다' if diff < 0 else '늦습니다'}."
-    word = ("낮습니다" if diff < 0 else "높습니다") if key not in ("carcass_weight",) else ("가볍습니다" if diff < 0 else "무겁습니다")
+    less, more = {"carcass_weight": ("가볍습니다", "무겁습니다"), "backfat": ("얇습니다", "두껍습니다"),
+                  "ribeye": ("좁습니다", "넓습니다")}.get(key, ("낮습니다", "높습니다"))
+    word = less if diff < 0 else more
     return f"{name}{_josa(name)} 전국보다 {amount} {word}."
 
 
@@ -263,7 +265,7 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
             judged: dict | None = None) -> dict:
     """judged: 비교표 판정 {key: 진단 문구}. '평균 수준'·'두수 적음'·'참고'인 항목은 잘된 점·보완할 점에 넣지 않아 표와 어긋나지 않게 한다.
     values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지.
-    low_backfat: 비교표가 등지방을 '개선필요'로 판정한 경우(도체중·BMS·등심 중 2개 이상이 낮고 등지방도 낮음 — shipments._flag_low_backfat).
+    low_backfat: 비교표가 등지방을 얇다는 까닭으로 '보완 필요'로 판정한 경우(도체중·BMS·등심 중 2개 이상이 낮고 등지방도 낮음 — shipments._flag_low_backfat).
     이때 등지방이 낮다는 것은 '잘된 점'이 아니므로 '함께 볼 점'으로 보내, 같은 쪽의 표 판정과 어긋나지 않게 한다."""
     judged = judged or {}
     few = "두수 적음" in judged.values()
@@ -273,13 +275,13 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
         if f is None or n is None or not n:
             continue
         d = float(f) - float(n)
-        if abs(d) < 0.05 or judged.get(key) in NEUTRAL or (key == "backfat" and d > 0 and judged.get(key) == "적정"):
+        if abs(d) < 0.05 or judged.get(key) in NEUTRAL or (key == "backfat" and judged.get(key) == "보통"):
             continue
         better = d < 0 if lower else d > 0
         if key == "backfat" and low_backfat and d < 0:
             below = [_METRIC[k][0] for k in ("carcass_weight", "bms", "ribeye")
                      if values.get(k) is not None and national.get(k) is not None and float(values[k]) < float(national[k])]
-            watch.append((abs(d) / abs(float(n)), f"등지방두께가 전국보다 {abs(d):.1f} mm 낮고, {'·'.join(below)}도 전국보다 낮습니다."))
+            watch.append((abs(d) / abs(float(n)), f"등지방두께가 전국보다 {abs(d):.1f} mm 얇고, {'·'.join(below)}도 전국보다 낮습니다."))
             continue
         (good if better else watch).append((abs(d) / abs(float(n)), _sentence(key, d)))
     good = [s for _, s in sorted(good, reverse=True)[:3]]

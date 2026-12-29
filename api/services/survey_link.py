@@ -16,7 +16,7 @@ RELATED = {
     "c_grade": ["finisherFeedKg", "ultrasound", "bizGoal"],
     "month_age": ["bizGoal", "ultrasound", "calfSource"],
 }
-BAD = {"미흡 (▼)", "개선필요", "개선필요 (▲)", "과비주의 (과다)", "지연출하"}
+BAD = {"보완 필요"}            # shipments.FIX
 
 
 def build(visit: dict | None, comparison: list[dict]) -> dict | None:

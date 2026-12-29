@@ -1,12 +1,12 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=8b8cf7e63a";
-import { keep, lineChart } from "../charts.js?v=8b8cf7e63a";
-import { renderInput } from "./shipment_input.js?v=8b8cf7e63a";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=8b8cf7e63a";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=8b8cf7e63a";
-const GOOD = new Set(["우수 (▲)", "우수 (▼)", "적정", "단기출하 (우수)"]);
-const NEUTRAL = new Set(["-", "평균 수준", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
+import { api, card, esc, num, table } from "../api.js?v=7e700a996d";
+import { keep, lineChart } from "../charts.js?v=7e700a996d";
+import { renderInput } from "./shipment_input.js?v=7e700a996d";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=7e700a996d";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=7e700a996d";
+const GOOD = new Set(["좋음"]);
+const NEUTRAL = new Set(["-", "보통", "평균 수준", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
 const RECORD_PAGE = 50;
 
@@ -157,7 +157,7 @@ function lossSection(l) {
       ${q.aged?.count ? `<p class="text-sm mt-3">이와 별도로 나이 든 암소 <b>${num(q.aged.count)}두</b>는 성숙도 때문에 BMS보다 한 단계 낮은 등급을 받았습니다. 관리로 놓친 돈이 아니어서 금액에 넣지 않았습니다.</p>` : ""}
       ${down.items.length ? `<h4 class="text-sm font-semibold mt-4 mb-1">BMS보다 낮게 판정된 개체 (손실 큰 순)</h4>${items(down.items, "down")}` : ""}
       ${bord.items.length ? `<h4 class="text-sm font-semibold mt-4 mb-1">한 단계만 더 올랐으면 등급이 오를 개체 (이득 큰 순)</h4>${items(bord.items, "border")}` : ""}
-      <p class="text-xs text-muted mt-3">${esc(l.price_basis)} × 도체중으로 추정한 값입니다. 육량등급은 경락단가표에 반영되지 않아 금액으로 바꾸지 않았고, 단가를 모르는 등급(${num(q.unpriced_count)}두)은 건너뛰었습니다.</p>`)}
+      <p class="text-xs text-muted mt-3">${esc(l.price_basis)} × 도체중으로 추정한 값입니다. 육량등급은 경락단가표에 반영되지 않아 금액으로 바꾸지 않았습니다. ${q.unpriced_count ? `단가 자료가 없는 등급(${num(q.unpriced_count)}두)은 계산에서 뺐습니다.` : ""}</p>`)}
     <h3 class="text-base font-bold mt-6 mb-1">개월령별 출하 분석 <span class="text-sm font-normal text-muted">(사료비 제외 추정 매출)</span></h3>
     ${card(`${a.bands.length ? table({ columns: ["개월령", "두수", "도체중 (kg)", "두당 추정 매출", "1+이상", "육량 C"], rows: bandRows }, { align: { 개월령: "left" } }) : '<p class="text-sm text-muted">개월령이 입력된 출하 성적이 없습니다.</p>'}
       ${steps}

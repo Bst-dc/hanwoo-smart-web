@@ -94,7 +94,7 @@ CONSULTING_LOCAL_ONLY=1 DATABASE_URL= <venv>/Scripts/python -m unittest discover
 
 ## 판정·조사 규칙 (2026-12-28)
 
-- **전국 비교 판정**(`shipments.py`): 5두 미만은 '두수 적음', 차이가 표준오차 2배 안이면 '평균 수준'. 암소 출하월령은 '참고'. 요약(`insights.summary`)도 같은 판정을 따른다.
+- **전국 비교 판정**(`shipments.py`): 5두 미만은 '두수 적음', 차이가 표준오차 2배 안이면 '평균 수준'. 암소 출하월령은 '참고'. 나머지는 '좋음'·'보통'·'보완 필요'(화면·인쇄물 같은 말, 화살표 없음). 등지방은 '좋음'이 없고 두껍거나(전국+1mm 초과) 얇으면(도체중·BMS·등심 2개 이상 낮을 때) '보완 필요'. 요약(`insights.summary`)도 같은 판정을 따른다.
 - **추정 매출 차이**: 농가·전국 모두 도체중 × 등급별 단가, 같은 해끼리(`report_data.revenue_pair`).
 - **단가**(`api/services/auction.py`): 2020년부터 성별·등급별 연·월 평균을 `api/auction_prices.json` 에 두고, 만든 달 뒤만 실행 중에 받는다. 거세우는 음성공판장, 암소는 전국(축평원 조회에 `sexCd` 025001 암·025003 거세를 줘야 성별이 나뉜다). 해가 바뀌면 `tools/build_auction_prices.py` 로 다시 만든다.
 - **받은 단가 비교**(`price_compare.py`): 소마다 출하한 달의 전국 같은 성별·등급 평균과 비교. 받은 단가가 있는 소만.

@@ -210,24 +210,35 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual((k["carcass_weight"]["diff"], k["carcass_weight"]["good"]), (7.7, True))
 
     def test_low_backfat_flag_moves_sentence_to_watch(self):
-        # 도체중·등심이 전국보다 낮고 등지방도 낮으면 표는 등지방을 '개선필요'로 판정한다 → 요약도 '잘된 점'에 넣지 않는다(쪽 안에서 어긋나면 설명이 막힘)
+        # 도체중·등심이 전국보다 낮고 등지방도 낮으면 표는 등지방을 '보완 필요'로 판정한다 → 요약도 '잘된 점'에 넣지 않는다(쪽 안에서 어긋나면 설명이 막힘)
         v = {"carcass_weight": 370.0, "bms": 5.5, "ribeye": 90.0, "backfat": 11.0}
         n = {"carcass_weight": 390.0, "bms": 5.0, "ribeye": 96.0, "backfat": 13.0}
         plain = insights.summary(v, n, {"has_data": False}, None)
-        self.assertIn("등지방두께가 전국보다 2.0 mm 낮습니다.", plain["good"])               # 플래그가 없으면 예전처럼 잘된 점
+        self.assertIn("등지방두께가 전국보다 2.0 mm 얇습니다.", plain["good"])               # 플래그가 없으면 예전처럼 잘된 점
         flagged = insights.summary(v, n, {"has_data": False}, None, low_backfat=True)
         self.assertFalse([t for t in flagged["good"] if "등지방" in t])
-        self.assertIn("등지방두께가 전국보다 2.0 mm 낮고, 도체중·등심단면적도 전국보다 낮습니다.", flagged["watch"])
+        self.assertIn("등지방두께가 전국보다 2.0 mm 얇고, 도체중·등심단면적도 전국보다 낮습니다.", flagged["watch"])
 
     def test_build_passes_the_comparison_flag(self):
-        # 시험 자료: 도체중·등심이 전국보다 낮고 등지방도 낮은 농가 → 비교표 등지방 '개선필요', 요약은 보완할 점으로
+        # 시험 자료: 도체중·등심이 전국보다 낮고 등지방도 낮은 농가 → 비교표 등지방 '보완 필요', 요약은 보완할 점으로
         national_stats._cache.update(at=0.0, stats=None, source=None)
         cows = [(f"x{i}", 300, "1", "B", 8.0, 70.0) for i in range(6)]
         d = shipments.build(_conn_low(cows), 1, None, "암")
         bf = [c for c in d["comparison"] if c["item"].startswith("등지방")][0]
-        self.assertEqual(bf["diagnosis"], "개선필요")
+        self.assertEqual(bf["diagnosis"], "보완 필요")
         self.assertFalse([t for t in d["insights"]["summary"]["good"] if "등지방" in t])
         self.assertTrue([t for t in d["insights"]["summary"]["watch"] if "등지방" in t])
+
+    def test_thickness_and_area_words(self):
+        self.assertEqual(insights._sentence("backfat", 2.1), "등지방두께가 전국보다 2.1 mm 두껍습니다.")
+        self.assertEqual(insights._sentence("ribeye", -3.0), "등심단면적이 전국보다 3.0 ㎠ 좁습니다.")
+        self.assertEqual(insights._sentence("ribeye", 3.0), "등심단면적이 전국보다 3.0 ㎠ 넓습니다.")
+
+    def test_backfat_judged_normal_is_neither_good_nor_watch(self):
+        """표가 '보통'이라고 한 등지방은 얇든 두껍든 요약에서 잘된 점·보완할 점으로 말하지 않는다."""
+        for farm in (12.0, 13.8):
+            s = insights.summary({"backfat": farm}, {"backfat": 13.0}, {"has_data": False}, None, judged={"backfat": "보통"})
+            self.assertFalse([t for t in s["good"] + s["watch"] if "등지방" in t])
 
     def test_all_good_gives_keep_message(self):
         s = insights.summary({"bms": 6.0}, {"bms": 5.0}, {"has_data": False}, None)

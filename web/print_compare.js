@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=8b8cf7e63a";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=8b8cf7e63a";
+import { esc, num } from "./api.js?v=7e700a996d";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=7e700a996d";
 
 const CSS = `
 /* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.
@@ -69,9 +69,9 @@ td.l { text-align: left; white-space: nowrap; }
 @media print { .bar { display: none; } .sheet { padding: 0; max-width: none; } .chart div { height: 190px !important; } .notes:focus { outline: none; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 `;
 
-// 판정 글자: 좋음 · 보통 · 보완 세 단계로 쉽게 (서버 진단 문구 → 세 단계). '적정'은 보통, '-'는 그대로.
-const BEST = new Set(["우수 (▲)", "우수 (▼)", "단기출하 (우수)"]);
-const judge = (t) => (["-", "평균 수준", "두수 적음", "참고"].includes(t) ? [t, "mid"] : BEST.has(t) ? ["좋음", "good"] : t === "적정" ? ["보통", "mid"] : ["보완", "fix"]);
+// 판정 글자는 화면과 같다(서버 진단 문구 그대로). 여기서는 색만 정한다: 좋음=good, 보완 필요=fix, 나머지=mid.
+const TONE = { "좋음": "good", "보완 필요": "fix" };
+const judge = (t) => [t, TONE[t] || "mid"];
 
 function compareTable(rows) {
   // 첫 칸은 줄 머리글(th scope=row) — 화면 읽기 프로그램이 값마다 어느 평가항목인지 알려 준다
