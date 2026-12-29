@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=7e700a996d";
-import { keep, lineChart } from "../charts.js?v=7e700a996d";
-import { renderInput } from "./shipment_input.js?v=7e700a996d";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=7e700a996d";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=7e700a996d";
+import { api, card, esc, num, table } from "../api.js?v=6d62d1309c";
+import { keep, lineChart } from "../charts.js?v=6d62d1309c";
+import { renderInput } from "./shipment_input.js?v=6d62d1309c";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=6d62d1309c";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=6d62d1309c";
 const GOOD = new Set(["좋음"]);
 const NEUTRAL = new Set(["-", "보통", "평균 수준", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };

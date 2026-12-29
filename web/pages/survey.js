@@ -1,8 +1,8 @@
 // 2단계 · 현장방문조사 — 방문 목록, 조사표 새로 쓰기·고치기.
 // 양식(항목·선택지·기본값)은 서버(/api/surveys/form)가 기존 앱과 같게 준다. 여기서는 그리고 값을 모으기만 한다.
 // 안 적은 칸은 null(미조사)로 저장한다. 사육형태(breedingType)에 맞지 않는 칸은 감춘다.
-import { api, card, esc, flash, num, toast } from "../api.js?v=7e700a996d";
-import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=7e700a996d";
+import { api, card, esc, flash, num, toast } from "../api.js?v=6d62d1309c";
+import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=6d62d1309c";
 
 const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false };
 let FORM = null;                                    // 양식은 한 번만 받는다
@@ -315,7 +315,7 @@ function bindForm(el, farm, rerender) {
       window.scrollTo(0, 0);
     } catch (ex) {
       const why = ex.network || ex instanceof TypeError ? "서버에 연결하지 못했습니다(신호 확인)" : ex.message;   // 통신 실패(api.js 가 network 로 표시)는 짧은 문구로 보인다
-      flash(errBox(`${why} — 입력한 내용은 이 폰에 임시 저장돼 있습니다. 신호가 잡히면 다시 저장하세요.`));
+      flash(errBox(`${why} — 입력한 내용은 이 기기에 임시 저장돼 있습니다. 신호가 잡히면 다시 저장하세요.`));
       window.scrollTo(0, 0);
     } finally {
       st.saving = false;

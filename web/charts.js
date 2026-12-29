@@ -146,7 +146,7 @@ export function lineChart(canvas, { labels, farm, national, yTitle, metric, farm
 export function compareChart(canvas, { labels, values, national, valueLabel, metric }) {
   if (!window.Chart) return noChartLib(canvas);
   freeCanvas(canvas);
-  let narrow = isNarrow(canvas);                  // 폰: '전국 000.0' 은 빼고 '값 (전국과의 차이)' 만 — 전국 값은 검은 세로 선과 말풍선으로 본다
+  let narrow = isNarrow(canvas);                  // 폰: '전국 000.0' 은 빼고 '값 (전국과의 차이)' 만 — 전국 값은 노란 세로 선과 말풍선으로 본다
   const padRight = () => textWidth(canvas, END_FONT, [narrow ? "000.0  (+00.0)" : "000.0  전국 000.0 (+00.0)"]) + 12;
   const max = Math.max(0, ...[...values, ...national].filter(has));
   return new Chart(canvas, {

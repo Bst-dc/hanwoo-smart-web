@@ -1,7 +1,7 @@
 // 종합 현황 대시보드 — KPI 카드, 누락 농가 명단, 연도별 추이 차트·집계표, 거세우 vs 암소 비교.
 // 값은 서버(/api/dashboard)가 기존 앱과 같은 공식으로 계산해 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=7e700a996d";
-import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=7e700a996d";
+import { api, card, esc, num, table } from "../api.js?v=6d62d1309c";
+import { compareChart, destroyCharts, fmt1, keep, lineChart } from "../charts.js?v=6d62d1309c";
 
 
 // 요약 숫자: 칸마다 카드를 따로 두지 않고, 한 상자를 선으로 나눈 한 줄로 (시험농장 DESIGN.md 2절)
@@ -133,7 +133,7 @@ export async function renderDashboard(el, ctx) {
         <select id="cmp-metric" class="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-2 mb-3">
           ${COMPARE_METRICS.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join("")}</select>
         <div class="relative" style="height:160px"><canvas id="cmp-chart" aria-label="거세우와 암소 비교 차트" role="img"></canvas></div>
-        <p class="text-xs text-muted mt-2">검은 세로 선 = 전국 평균 (방문농가가 출하한 연도 비중에 맞춤). 수소는 전국 통계가 없음.</p>`, "min-w-0")}
+        <p class="text-xs text-muted mt-2">노란 세로 선 = 전국 평균 (방문농가가 출하한 연도 비중에 맞춤). 수소는 전국 통계가 없음.</p>`, "min-w-0")}
     </div>
 
     <h3 class="text-base font-bold mt-6 mb-2">농가 목록</h3>
