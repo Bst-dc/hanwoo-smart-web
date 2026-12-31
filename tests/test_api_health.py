@@ -37,6 +37,13 @@ class HealthTest(unittest.TestCase):
             self.assertEqual(r.status_code, 200, method)
         self.assertEqual(self.client.get("/api/health").json(), {"ok": True, "db": "sqlite"})
 
+    def test_security_headers_on_page_api_and_error(self):
+        for path in ("/", "/api/health", "/api/none"):
+            h = self.client.get(path).headers
+            self.assertEqual(h.get("x-content-type-options"), "nosniff", path)
+            self.assertEqual(h.get("x-frame-options"), "DENY", path)
+            self.assertEqual(h.get("referrer-policy"), "no-referrer", path)
+
     def test_deep_needs_no_login_and_is_ok_in_local_mode(self):
         r = self.client.get("/api/health/deep")
         self.assertEqual(r.status_code, 200)

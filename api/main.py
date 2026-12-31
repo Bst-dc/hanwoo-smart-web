@@ -53,6 +53,10 @@ app.add_middleware(
 async def log_requests(request: Request, call_next):
     started = time.perf_counter()
     response = await call_next(request)
+    # 분석앱과 같은 보안 헤더: 내용 추측 실행 금지, 다른 사이트 안에 끼워 넣기 금지, 바깥 링크에 주소 넘기지 않기
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
     if not request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache"      # 배포 뒤 옛 화면이 남지 않게
     else:
