@@ -1,7 +1,7 @@
 // 출하성적 입력 — 축평원 이력번호 조회 → 검토·선별 → 저장, 엑셀 미리보기 → 저장.
 // 조회·미리보기는 DB 에 쓰지 않는다. '저장' 버튼만 운영 DB 에 쓴다 (저장 규칙은 서버가 기존 앱과 같게 지킨다).
-import { api, esc, flash, num, table } from "../api.js?v=6d62d1309c";
-import { LOOKUP_MAX, splitForLookup } from "../lookup_split.js?v=6d62d1309c";
+import { api, esc, flash, num, table } from "../api.js?v=975dd79305";
+import { LOOKUP_CHUNK, LOOKUP_MAX, splitForLookup } from "../lookup_split.js?v=975dd79305";
 
 const STATUS = {
   new: ["신규", "bg-brand-tint text-pos"],
@@ -130,10 +130,14 @@ function bindApi(box, farm, redraw, onSaved) {
     const asked = retryable(st.lookup).map((f) => f.animal_no);
     st.busy = true; flash(""); redraw();
     try {
-      const res = await api(`/api/farms/${farm.id}/shipments/lookup`, { method: "POST", body: JSON.stringify({ text: asked.join("\n") }) });
-      if (st.farmId !== farm.id || !st.lookup) return;   // 기다리는 사이 농가가 바뀌었거나 목록을 비웠으면 버린다
       const before = st.lookup.records.length;
-      st.lookup = mergeLookup(st.lookup, res, asked);
+      // 처음 조회처럼 50두씩 나눠 보낸다 — 한 번에 보내면 축평원이 느릴 때 같은 시간 초과에 다시 걸린다
+      for (let i = 0; i < asked.length; i += LOOKUP_CHUNK) {
+        const part = asked.slice(i, i + LOOKUP_CHUNK);
+        const res = await api(`/api/farms/${farm.id}/shipments/lookup`, { method: "POST", body: JSON.stringify({ text: part.join("\n") }) });
+        if (st.farmId !== farm.id || !st.lookup) return;   // 기다리는 사이 농가가 바뀌었거나 목록을 비웠으면 버린다
+        st.lookup = mergeLookup(st.lookup, res, part);
+      }
       const got = st.lookup.records.length - before;
       const left = retryable(st.lookup).length;
       flash(`<div class="rounded-xl border border-line bg-white p-3 mb-3 text-sm">다시 조회: ${num(asked.length)}두 중 ${num(got)}두를 받았습니다.${left ? ` 아직 ${num(left)}두는 연결이 안 됩니다. 몇 분 뒤 다시 눌러 주세요.` : ""}</div>`);
@@ -198,7 +202,7 @@ function excelTab(farm) {
           ${P.mode === "all" && n.others.length ? warn(`다른 이름의 ${num(othersRows)}행도 모두 <b>${esc(farm.name)}</b> 농가 성적으로 저장됩니다.`) : ""}`
         : warn(`파일에 농가 이름 칸이 없어 대조할 수 없습니다. 모든 행이 <b>${esc(farm.name)}</b> 농가로 저장됩니다.`)}
         ${P.duplicates ? note(`같은 이력번호가 ${num(P.duplicates)}번 더 나옵니다 → 아래쪽 행 값으로 저장됩니다.`) : ""}
-        ${P.date_missing ? note(`도축일자가 빈 ${num(P.date_missing)}행은 기존 앱 규칙대로 2025-01-01 로 저장됩니다.`) : ""}
+        ${P.date_missing ? note(`도축일자가 비었거나 읽을 수 없는 ${num(P.date_missing)}행은 기존 앱 규칙대로 2025-01-01 로 저장됩니다.`) : ""}
         ${P.unique ? ownershipLine(P.ownership) : ""}
         ${P.sample.length ? `<div class="mt-3">${table({ columns: cols, rows }, { align: { 이력번호: "left", 이름: "left", 성별: "center", 도축일자: "center", 육질: "center", 육량: "center", 저장하면: "left" }, fmt: { 도체중: f1, BMS: f1, 등지방: f1, 단면적: f1, 월령: f1 } })}</div>
           ${P.selected_rows > P.sample.length ? note(`처음 ${num(P.sample.length)}행만 보여 줍니다 (저장할 행 ${num(P.selected_rows)}행).`) : ""}` : ""}

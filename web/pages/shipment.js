@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=6d62d1309c";
-import { keep, lineChart } from "../charts.js?v=6d62d1309c";
-import { renderInput } from "./shipment_input.js?v=6d62d1309c";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=6d62d1309c";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=6d62d1309c";
+import { api, card, esc, num, table } from "../api.js?v=975dd79305";
+import { keep, lineChart } from "../charts.js?v=975dd79305";
+import { renderInput } from "./shipment_input.js?v=975dd79305";
+import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=975dd79305";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=975dd79305";
 const GOOD = new Set(["좋음"]);
 const NEUTRAL = new Set(["-", "보통", "평균 수준", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
@@ -207,7 +207,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
     const spread = spreadHtml(ins?.spread);
     const yieldCause = yieldCauseHtml(ins?.yield_cause);
     // 화면이 길어(PC 7천 px) 위에 구역 바로가기를 둔다(12-17). 깊은 분석(육량 원인·개체별 편차)은 처음에 접어 둔다.
-    const est = (d.national_source?.estimated_years || []).includes(d.national_year) ? " · 도체성적은 추정치" : "";
+    const est = (d.national_source?.estimated?.[d.cmp_gender] || []).includes(d.national_year) ? " · 도체성적은 추정치" : "";
     const jumps = [["sh-sec-summary", "요약", ins?.summary], ["sh-sec-compare", "전국 비교", 1], ["sh-sec-trend", "추이", 1],
       ["sh-sec-grades", "등급 분포", grades], ["sh-sec-yield", "육량 원인", yieldCause], ["sh-sec-spread", "개체별 편차", spread],
       ["sh-sec-cow", "월령별", d.cow_age?.rows?.length], ["sh-sec-price", "받은 단가", d.price_compare], ["sh-sec-loss", "놓친 돈", d.loss?.has_data], ["sh-records-title", "개체별 성적표", 1]].filter((j) => j[2]);

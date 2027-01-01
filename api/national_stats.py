@@ -301,14 +301,17 @@ def get() -> tuple[dict, dict]:
             stats, source = merge(BASELINE, live), {"kosis": state, "problems": problems}
         # 실패(baseline)는 오래 붙잡지 않고 10분 뒤 다시 시도한다
         source["estimated_years"] = estimated_years(stats)
+        source["estimated"] = {g: estimated_years(stats, g) for g in YEARBOOK}     # 성별마다 (거세 2026 은 확인값 MANUAL 이라 추정이 아니다)
         _cache.update(at=now - (CACHE_SECONDS - 600 if source["kosis"] == "baseline" else 0), stats=stats, source=source)
         return stats, source
 
 
-def estimated_years(stats: dict) -> list[int]:
-    """도체성적이 추정치인 해(마지막 연보 해보다 뒤). 화면이 '추정'이라고 표시하는 데 쓴다."""
+def estimated_years(stats: dict, gender: str | None = None) -> list[int]:
+    """도체성적이 추정치인 해(마지막 연보 해보다 뒤이고, 확인값 MANUAL 로 덮지 않은 지표가 있는 해). 화면이 '추정'이라고 표시하는 데 쓴다.
+    gender 를 주면 그 성별만."""
     last = max(y for metrics in YEARBOOK.values() for book in metrics.values() for y in book)
-    years = {y for g in YEARBOOK for m in YEARBOOK[g] for y in stats.get(g, {}).get(m, {}) if isinstance(y, int) and y > last}
+    years = {y for g in YEARBOOK if gender in (None, g) for m in YEARBOOK[g] for y in stats.get(g, {}).get(m, {})
+             if isinstance(y, int) and y > last and (g, m, y) not in MANUAL}
     return sorted(years)
 
 

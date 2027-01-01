@@ -147,15 +147,21 @@ def build(conn, now: datetime | None = None, member: str = "전체") -> dict:
         "missing_shipment": [r[0] for r in conn.execute(MISSING_SHIPMENT_SQL + _farm_in(member, "f.id")).fetchall()],
     }
 
+    heads_by_year: dict[str, dict[int, int]] = {}
+    for r in conn.execute(HEADS_BY_YEAR_SQL.format(member=_farm_in(member))).fetchall():
+        if r["year"] is not None:
+            heads_by_year.setdefault(r["gender"], {})[int(r["year"])] = int(r["heads"])
+
     def one_plus(gender: str) -> dict:
         value = _num(one(ONE_PLUS_SQL + _farm_in(member), gender))                  # 출하가 없으면 None(화면은 '-', 0% 로 보이면 전국과의 격차가 틀려진다)
-        # 기준 연도는 1년치가 다 채워진 작년 (올해는 누계라 연중에 변함). 작년 값이 없으면 가장 최근 연도.
-        gq = nat.get(gender, {}).get("grade_quality", {})
-        base_year = now.year - 1
-        if not isinstance(gq.get(base_year), dict):
-            base_year = national_stats.latest_year(nat, gender, "grade_quality")
-        nat_val = (gq.get(base_year) or {}).get("1+이상") if base_year else None
-        return {"value": value, "national": nat_val, "base_year": base_year if nat_val is not None else None,
+        # 농가 값이 전체 기간 누적이므로 전국도 방문농가가 출하한 연도 비중에 맞춘다(아래 비교표와 같은 기준, 2027-01).
+        # 예전에는 작년 한 해 전국값과 비교해 같은 화면의 비교표와 격차가 달랐다.
+        heads = {y: n for y, n in heads_by_year.get(gender, {}).items()
+                 if _nat_series(nat.get(gender, {}), "q1plus", [y])[0] is not None}
+        nat_val = _nat_weighted(nat.get(gender, {}), "q1plus", heads)
+        ys = sorted(heads)
+        basis = None if nat_val is None else (f"{ys[0]}년" if len(ys) == 1 else f"{ys[0]}~{ys[-1]}년 출하 비중")
+        return {"value": value, "national": nat_val, "basis": basis,
                 "delta": None if nat_val is None or value is None else round(value - nat_val, 1)}
 
     kpi["steer_1plus"] = one_plus("거세")
@@ -176,10 +182,6 @@ def build(conn, now: datetime | None = None, member: str = "전체") -> dict:
                        for key, _ in TREND_METRICS},
         }
 
-    heads_by_year: dict[str, dict[int, int]] = {}
-    for r in conn.execute(HEADS_BY_YEAR_SQL.format(member=_farm_in(member))).fetchall():
-        if r["year"] is not None:
-            heads_by_year.setdefault(r["gender"], {})[int(r["year"])] = int(r["heads"])
     compare = []
     for r in conn.execute(COMPARE_SQL.replace("GROUP BY", f"WHERE 1=1{_farm_in(member)} GROUP BY", 1)).fetchall():
         g = r["gender"]

@@ -300,6 +300,15 @@ class ExcelTest(unittest.TestCase):
         self.assertEqual(si.excel_date("20260507.0"), ("2026-05-07", 2026, False))
         self.assertEqual(si.excel_date(pd.NaT), ("2025-01-01", 2025, True))
 
+    def test_excel_date_other_ways_people_type_it(self):
+        # 손으로 적은 엑셀: 연도를 잘못 읽으면(26.12.05 → 2025년) 경고 없이 다른 해 성적이 된다
+        ok = ("2026-12-05", 2026, False)
+        for v in ["26.12.05", "2026년 12월 5일", "2026/12/05 00:00", "2026-12-05 00:00:00", "2026. 12. 5.", 46361, 46361.0, "46361"]:
+            self.assertEqual(si.excel_date(v), ok, v)
+        # 읽을 수 없는 값은 지어내지 않고 '빈 날짜'로 알린다
+        for v in ["12/05/2026", "모름", "2026-13-05", "4636"]:
+            self.assertEqual(si.excel_date(v), ("2025-01-01", 2025, True), v)
+
     def test_match_mode_keeps_only_this_farms_rows(self):
         p = si.parse_excel(EXCEL)
         self.assertEqual(si.name_summary(p, "가농가"), {"col": "최종농장주", "match": 4, "blank": 0, "others": [{"name": "나농가", "count": 1}]})
@@ -418,3 +427,9 @@ class InputApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GradeTextTest(unittest.TestCase):
+    def test_grade_words_people_type(self):
+        self.assertEqual([si.grade_text(v) for v in ["1+등급", "1++ 등급", " 1 ", "등외", "a", "B등급", "-", None]],
+                         ["1+", "1++", "1", "D", "A", "B", None, None])

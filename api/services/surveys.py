@@ -359,6 +359,17 @@ def create(conn, farm_id: int, values: dict) -> dict:
     for k in not_applicable(s):                            # 사육형태에 맞지 않는 칸은 미조사로
         s[k] = None if FIELDS[k]["kind"] in ("int", "float") else ""
     s[FORM_KEY] = FORM_VERSION
+    # 축사에서 저장 응답만 끊기면 화면은 '다시 저장'을 권하고, 같은 조사표가 한 번 더 온다.
+    # 같은 농가·같은 조사일자에 내용까지 똑같은 방문이 이미 있으면 새 차수를 만들지 않고 그것을 돌려준다.
+    same_day = conn.execute("""SELECT v.id, v.visit_number, fs.survey_data FROM visits v JOIN field_surveys fs ON fs.visit_id = v.id
+                               WHERE v.farm_id = ? AND v.visit_date = ?""", (farm_id, s["visitDate"])).fetchall()
+    for vid, vno, raw in same_day:
+        try:
+            if json.loads(raw) == json.loads(json.dumps(s, ensure_ascii=False)):
+                log.info("같은 방문조사가 다시 와서 새로 만들지 않음: 농가 %s, %s차 (방문 %s)", farm_id, vno, vid)
+                return {"visit_id": vid, "visit_number": vno, "duplicate": True}
+        except (TypeError, ValueError):
+            continue
     try:
         v_no = conn.execute("SELECT COALESCE(MAX(visit_number), 0) + 1 FROM visits WHERE farm_id = ?", (farm_id,)).fetchone()[0]
         v_id = conn.execute("INSERT INTO visits (farm_id, visit_number, visit_date, consultant_name) VALUES (?, ?, ?, ?) RETURNING id",

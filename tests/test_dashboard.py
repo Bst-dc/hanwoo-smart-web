@@ -104,8 +104,12 @@ class DashboardTest(unittest.TestCase):
 
     def test_one_plus_vs_national(self):
         s, c = self.d["kpi"]["steer_1plus"], self.d["kpi"]["cow_1plus"]
-        self.assertEqual((s["value"], s["national"], s["base_year"], s["delta"]), (50.0, 71.3, 2025, -21.3))
-        self.assertEqual((c["value"], c["national"], c["base_year"], c["delta"]), (50.0, 36.9, 2025, 13.1))
+        self.assertEqual((s["value"], s["national"], s["basis"], s["delta"]), (50.0, 71.3, "2025년", -21.3))
+        self.assertEqual((c["value"], c["national"], c["basis"], c["delta"]), (50.0, 38.8, "2026년", 11.2))   # 암소는 2026년 출하분
+        # 카드의 전국값은 아래 거세·암 비교표(연도 비중 맞춤)와 같아야 한다
+        for g, card in (("거세", s), ("암", c)):
+            row = next(r for r in self.d["compare"] if r["gender"] == g)
+            self.assertEqual(card["national"], row["national"]["q1plus"])
 
     def test_steer_yearly_row(self):
         g = self.d["trend"]["genders"]["거세"]

@@ -150,7 +150,7 @@ def fat_excess(rows) -> dict:
 
 def _band_of(age, bands):
     for lo, hi, label in bands:
-        if age >= lo and (hi is None or age <= hi):
+        if age >= lo and (hi is None or age < hi + 1):       # 27.5개월은 '~27개월'(소수 월령이 구간 사이로 빠지지 않게)
             return label
     return None
 

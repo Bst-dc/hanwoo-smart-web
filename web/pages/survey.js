@@ -1,8 +1,8 @@
 // 2단계 · 현장방문조사 — 방문 목록, 조사표 새로 쓰기·고치기.
 // 양식(항목·선택지·기본값)은 서버(/api/surveys/form)가 기존 앱과 같게 준다. 여기서는 그리고 값을 모으기만 한다.
 // 안 적은 칸은 null(미조사)로 저장한다. 사육형태(breedingType)에 맞지 않는 칸은 감춘다.
-import { api, card, esc, flash, num, toast } from "../api.js?v=6d62d1309c";
-import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=6d62d1309c";
+import { api, card, esc, flash, num, toast } from "../api.js?v=975dd79305";
+import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=975dd79305";
 
 const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false };
 let FORM = null;                                    // 양식은 한 번만 받는다
@@ -30,6 +30,12 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "hidden" || !st.dirty) return;
   const f = document.getElementById("sv-form");
   if (f) flushDraft(f, st.farmId, st.meta?.id);
+});
+// 다른 메뉴를 누르면 화면이 바뀌기 전에 바로 남긴다 — 0.5초 예약을 기다리면 방금 친 글자가 사라진다.
+// 이 파일은 app.js 보다 먼저 읽히므로 app.js 의 화면 전환보다 먼저 돈다.
+window.addEventListener("hashchange", () => {
+  const f = document.getElementById("sv-form");
+  if (f && st.dirty) flushDraft(f, st.farmId, st.meta?.id);
 });
 
 function warnLeave(e) { if (st.dirty) { e.preventDefault(); e.returnValue = ""; } }
@@ -308,7 +314,7 @@ function bindForm(el, farm, rerender) {
       clearDraft(LS, ...draftIds);                         // 서버에 들어갔으니 임시본은 지운다
       setDirty(false);
       const b = r.backup;
-      flash(`<div class="rounded-xl border border-brand-line bg-brand-tint p-3 mb-3 text-sm"><b>${esc(r.farm)}</b> 농가 ${num(r.visit_number)}차 방문조사를 ${st.meta ? "고쳐" : ""} 저장했습니다.
+      flash(`<div class="rounded-xl border border-brand-line bg-brand-tint p-3 mb-3 text-sm"><b>${esc(r.farm)}</b> 농가 ${r.duplicate ? `${num(r.visit_number)}차 방문조사로 이미 저장돼 있어 새로 만들지 않았습니다.` : `${num(r.visit_number)}차 방문조사를 ${st.meta ? "고쳐" : ""} 저장했습니다.`}
         <div class="text-xs ${b.ok === false ? "text-neg" : "text-muted"} mt-1">${esc(b.message)}</div></div>`);
       Object.assign(st, { view: "list", visitId: null, values: null, meta: null });
       await rerender(true);

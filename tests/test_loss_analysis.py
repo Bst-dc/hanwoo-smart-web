@@ -163,3 +163,27 @@ class AgeBandTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FieldReviewTest(unittest.TestCase):
+    """2027-01 방문 점검에서 찾은 계산 오류."""
+    PRICES = {"1++": 25000, "1+": 22000, "1": 20000, "2": 15000, "3": 11000, "등외": 4000}
+
+    def test_decimal_month_age_is_not_dropped(self):
+        rows = [{"month_age": a, "carcass_weight": 450, "grade_quality": "1"} for a in (27.5, 27.5, 27.5, 28, 28, 29.5)]
+        bands = {b["label"]: b["count"] for b in la.age_bands(rows, self.PRICES, "거세")["bands"]}
+        self.assertEqual(bands, {"~27개월": 3, "28~29개월": 3})
+
+    def test_blank_grade_is_not_priced_as_grade_out(self):
+        from api.services import report_data as rd
+        farm, _ = rd.revenue_pair(["1++", "1++", "1++", "1++", None], 450, {"1++": 100.0}, 450, self.PRICES)
+        self.assertEqual(farm, 450 * 25000)                       # 빈 등급 1두는 빼고 1++ 4두로
+        farm, _ = rd.revenue_pair(["1++", "D"], 450, None, None, self.PRICES)
+        self.assertEqual(farm, 450 * (25000 + 4000) / 2)          # 등외(D)는 등외 단가
+
+    def test_no_grade_out_price_does_not_crash(self):
+        from api.services import report_data as rd
+        table = {k: v for k, v in self.PRICES.items() if k != "등외"}  # 공판장에 그해 등외 거래가 없던 경우
+        farm, nat = rd.revenue_pair(["1+", "D"], 450, {"1+": 50.0, "1": 40.0}, 450, table)
+        self.assertEqual(farm, 450 * 22000)
+        self.assertAlmostEqual(nat, 450 * (22000 * 50 + 20000 * 40) / 90)

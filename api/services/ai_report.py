@@ -423,9 +423,10 @@ def fill_names(text: str, farm: str, consultant: str, final: bool = False) -> st
 
 
 def _hide_names(text: str, names: list[str]) -> str:
+    """참고 노트(한우노트)에서 등록 농가 이름과 전화·이력번호를 뺀다."""
     for n in names:
         text = text.replace(n, "(다른 농가)")
-    return text
+    return report_data.scrub_numbers(text)
 
 
 def _run(job, stream_fn, connect):

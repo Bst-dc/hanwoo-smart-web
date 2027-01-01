@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=6d62d1309c";
+import { esc } from "./api.js?v=975dd79305";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -16,6 +16,7 @@ export const INSIGHTS_CSS = `
 .ins thead th { background: #eef6f0 !important; }
 .ins .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
 .ins .cols > div { min-width: 0; }
+.ins .tw { overflow-x: auto; -webkit-overflow-scrolling: touch; }   /* 폰: 표만 옆으로 넘기고 화면 전체는 밀리지 않게 */
 .ins h4 { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 .ins h4 small { color: #6b7280; font-weight: 400; }
 .ins .note { color: #6b7280; font-size: 12px; margin: 8px 0 0; }
@@ -147,9 +148,9 @@ export function spreadHtml(sp) {
   const rows = yrs.map((y) => yearRow(`${y.year}년`, y.n, y.bms, y.weight)).join("")
     + (yrs.length > 1 ? yearRow("전체", sp.n, sp.bms, sp.weight) : "");
   // 하위 개체 표: 기준 칸(BMS 또는 도체중)을 굵게
-  const bottomTable = (list, boldKey) => `<table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">BMS</th><th scope="col">도체중 (kg)</th><th scope="col">등급</th><th scope="col">등지방 (mm)</th><th scope="col">출하월령</th></tr></thead><tbody>
+  const bottomTable = (list, boldKey) => `<div class="tw"><table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">BMS</th><th scope="col">도체중 (kg)</th><th scope="col">등급</th><th scope="col">등지방 (mm)</th><th scope="col">출하월령</th></tr></thead><tbody>
     ${list.map((b) => { const B = (k, v) => (k === boldKey ? `<b>${v}</b>` : v);
-      return `<tr><td>${esc(b.animal_no)}</td><td>${b.year ?? "-"}</td><td>${B("bms", b.bms ?? "-")}</td><td>${B("carcass_weight", f1(b.carcass_weight))}</td><td>${esc(b.grade)}</td><td>${f1(b.backfat)}</td><td>${f1(b.month_age)}</td></tr>`; }).join("")}</tbody></table>`;
+      return `<tr><td>${esc(b.animal_no)}</td><td>${b.year ?? "-"}</td><td>${B("bms", b.bms ?? "-")}</td><td>${B("carcass_weight", f1(b.carcass_weight))}</td><td>${esc(b.grade)}</td><td>${f1(b.backfat)}</td><td>${f1(b.month_age)}</td></tr>`; }).join("")}</tbody></table></div>`;
   const shownNote = (list, n) => (list.length < n ? ` · 낮은 ${list.length}두만 표시` : "");
   const bmsBottom = sp.bms_bottom && sp.bms_bottom.length
     ? `<h4 style="margin-top:12px">근내지방도 하위 20% (${sp.bms_bottom_n}두) <small>이 소들을 빼면 농가 평균 ${sgn(sp.bms_lift)}${shownNote(sp.bms_bottom, sp.bms_bottom_n)}</small></h4>${bottomTable(sp.bms_bottom, "bms")}` : "";
@@ -160,8 +161,8 @@ export function spreadHtml(sp) {
       <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#6b7280" stroke-width="2.5" stroke-dasharray="6 4"/></svg>연도별 전국 평균 (점선 색 = 연도)</span></div>
     ${sp.bms ? `<h4>근내지방도 <small>(BMS · ${sp.bms.values.length}두)</small></h4>${strip(sp.bms, "근내지방도", true, yearNats(sp, "bms"))}` : ""}
     <h4>도체중 <small>(kg · ${sp.n}두)</small></h4>${strip(sp.weight, "도체중", false, yearNats(sp, "weight"))}
-    <table style="margin-top:8px"><thead><tr><th scope="col">연도</th><th scope="col">두수</th><th scope="col">BMS 농가</th><th scope="col">BMS 전국</th><th scope="col">도체중 농가 (kg)</th><th scope="col">도체중 전국 (kg)</th><th scope="col">도체중 편차</th></tr></thead>
-      <tbody>${rows}</tbody></table>
+    <div class="tw"><table style="margin-top:8px"><thead><tr><th scope="col">연도</th><th scope="col">두수</th><th scope="col">BMS 농가</th><th scope="col">BMS 전국</th><th scope="col">도체중 농가 (kg)</th><th scope="col">도체중 전국 (kg)</th><th scope="col">도체중 편차</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
     ${bmsBottom}
     ${wBottom}
     </div>`;
@@ -263,15 +264,15 @@ export function yieldCauseHtml(yc) {
     ${dot(`<svg width="16" height="16" aria-hidden="true"><polygon points="8,1 15,8 8,15 1,8" fill="${C_RED}"/></svg>`, `<b>C등급 ${by.C.count}두</b>`)}
     <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="${NAT_LINE}" stroke-width="1.6" stroke-dasharray="5 4"/></svg>전국 평균</span><span>점이 클수록 도체중이 무겁습니다</span></div>`;
   const nat = yc.national || {};
-  const table = `<table class="data"><thead><tr><th scope="col">육량등급</th><th scope="col">두수</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
+  const table = `<div class="tw"><table class="data"><thead><tr><th scope="col">육량등급</th><th scope="col">두수</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
     ${yc.by_grade.map((x) => `<tr><th scope="row">${x.grade}</th><td>${x.count}두</td><td>${f1(x.backfat)}</td><td>${f1(x.ribeye)}</td><td>${f1(x.weight)}</td></tr>`).join("")}
-    <tr><th scope="row">전국 평균</th><td>-</td><td>${f1(nat.backfat)}</td><td>${f1(nat.ribeye)}</td><td>${f1(nat.weight)}</td></tr></tbody></table>`;
+    <tr><th scope="row">전국 평균</th><td>-</td><td>${f1(nat.backfat)}</td><td>${f1(nat.ribeye)}</td><td>${f1(nat.weight)}</td></tr></tbody></table></div>`;
   const read = yc.diff
     ? `육량 C ${yc.c_count}두는 A·B보다 등지방이 평균 <b>${sgn(yc.diff.backfat)} mm</b>, 등심단면적이 <b>${sgn(yc.diff.ribeye)} ㎠</b>, 도체중이 <b>${sgn(yc.diff.weight)} kg</b> 차이 납니다.`
     : (yc.c_count ? "A·B등급 소가 없어 비교하지 않았습니다." : "육량 C등급 소가 없습니다.");
   const list = yc.c_items.length ? `<h4 style="margin-top:12px">육량 C등급 소 <small>(등지방이 두꺼운 순, ${yc.c_count}두 중 ${yc.c_items.length}두)</small></h4>
-    <table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
-    ${yc.c_items.map((c) => `<tr><td>${esc(c.animal_no)}</td><td>${c.year ?? "-"}</td><td><b>${f1(c.backfat)}</b></td><td>${f1(c.ribeye)}</td><td>${f1(c.weight)}</td></tr>`).join("")}</tbody></table>` : "";
+    <div class="tw"><table><thead><tr><th scope="col">이력번호</th><th scope="col">도축연도</th><th scope="col">등지방 (mm)</th><th scope="col">등심단면적 (㎠)</th><th scope="col">도체중 (kg)</th></tr></thead><tbody>
+    ${yc.c_items.map((c) => `<tr><td>${esc(c.animal_no)}</td><td>${c.year ?? "-"}</td><td><b>${f1(c.backfat)}</b></td><td>${f1(c.ribeye)}</td><td>${f1(c.weight)}</td></tr>`).join("")}</tbody></table></div>` : "";
   return `<div class="ins">${factorsHtml(yc.factors)}<h4 style="margin-top:12px">소 한 마리씩 보기 <small>(점 하나가 한 마리)</small></h4>${legend}<div class="yc">${yieldChart(yc)}</div><h4>육량등급별 평균</h4>${table}<p class="read">${read}</p>${list}</div>`;
 }
 

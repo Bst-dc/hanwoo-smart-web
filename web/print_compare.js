@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=6d62d1309c";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=6d62d1309c";
+import { esc, num } from "./api.js?v=975dd79305";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=975dd79305";
 
 const CSS = `
 /* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.
@@ -198,7 +198,7 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   const yieldCause = yieldCauseHtml(ins?.yield_cause);
   const trendYears = `${d.trend.years[0]}~${d.trend.years.at(-1)}년`;
   const body = [
-    `${h2("전국 평균과 성적 비교", `전국 ${esc(d.national_year)}년 평균`)}${compareTable(d.comparison)}`,
+    `${h2("전국 평균과 성적 비교", `전국 ${esc(d.national_year)}년 평균${(d.national_source?.estimated?.[d.cmp_gender] || []).includes(d.national_year) ? " · 도체성적은 추정치" : ""}`)}${compareTable(d.comparison)}`,
     d.cow_age?.rows?.length ? `${h2("암소 월령별 성적", "도축 월령 36개월 미만 · 36~59개월 · 60개월 이상")}${cowAgeTable(d.cow_age)}` : "",
     sum ? `${h2("잘된 점")}${sum.good.length ? notes(sum.good) : '<p class="notes">전국 평균보다 나은 항목이 없습니다.</p>'}` : "",
     sum ? `${h2("보완할 점")}${notes(sum.watch)}` : "",

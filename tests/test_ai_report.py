@@ -101,6 +101,11 @@ class DataTest(unittest.TestCase):
         self.assertEqual(p["total_diff_revenue"], round(farm - nat) * 2)
         self.assertIn("2025년", p["가격_기준"])
 
+    def test_last_visit_is_the_latest_date_not_the_highest_number(self):
+        self.conn.execute("INSERT INTO visits (id, farm_id, visit_number, visit_date) VALUES (9, 1, 3, '2025-11-01')")   # 옛 조사를 뒤늦게 넣음
+        self.assertEqual(report_data.last_visit(self.conn, 1)["visit_number"], 2)
+        self.conn.execute("DELETE FROM visits WHERE id = 9")
+
     def test_gender_without_records_is_left_out(self):
         self.assertEqual(report_data.gender_data(self.conn, 2, STATS, prices={}), {})
 
@@ -131,6 +136,25 @@ class DataTest(unittest.TestCase):
             self.assertNotIn(secret, prompt)
         self.assertIn("기침", prompt)
         self.assertIn('"수태율(%)": 60', prompt)
+
+    def test_other_farms_long_numbers_and_titles_are_hidden(self):
+        # 2027-01 점검: 다른 농가 이름·15자리 이력번호·'이름 직함' 순서의 조사자가 그대로 나갔고, 짧은 번호가 '28개월'까지 지웠다
+        self.conn.execute("UPDATE farms SET farm_name='가나다농장', owner_name='김대표', farm_code='28' WHERE id=1")
+        self.conn.execute("UPDATE farms SET farm_name='라마바목장', owner_name='이웃집' WHERE id=2")
+        visit = {"visit_number": 1, "visit_date": "2026-06-01", "consultant_name": "박조사 컨설턴트",
+                 "survey_data": {"_form": 2, "investigator": "박조사 컨설턴트", "memberId": "28",
+                                 "consultingNotes": "라마바목장 이웃집 대표와 비교. 소 410002123456789 와 002123456789 는 28개월 출하. 박조사 확인."}}
+        fix = report_data.redactor(self.conn, 1, visit)
+        _, prompt = ai_report.build_request({}, report_data.survey_for_prompt(visit, fix), "")
+        for secret in ("라마바목장", "이웃집", "410002123456789", "002123456789", "박조사"):
+            self.assertNotIn(secret, prompt)
+        self.assertIn("28개월", prompt)                                   # 조합원번호 '28' 때문에 월령이 지워지면 안 된다
+        self.assertIn("컨설턴트", prompt)
+
+    def test_notes_lose_phone_and_animal_numbers(self):
+        text = ai_report._hide_names("가나다농장 010-1234-5678 소 002 1234 5678 9, 410002123456789", ["가나다농장"])
+        for secret in ("가나다농장", "5678", "410002123456789"):
+            self.assertNotIn(secret, text)
 
     def test_names_are_filled_in_on_the_server(self):
         f = ai_report.fill_names

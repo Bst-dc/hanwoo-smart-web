@@ -115,6 +115,20 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(set(s), set(sv.FIELDS) | {sv.FORM_KEY})
         self.assertEqual((s["mortalityRate"], s["dewormingCount"], s["floorCondition"]), (None, None, ""))   # 안 적은 칸은 0·'양호'가 아니다
 
+    def test_same_survey_sent_twice_is_saved_once(self):
+        # 축사에서 저장 응답만 끊겨 다시 누르면 같은 조사표가 또 온다 → 새 차수를 만들지 않고 먼저 저장된 것을 돌려준다
+        conn = memory_db()
+        v = sv.blank(TODAY)["values"]
+        v.update(investigator="조사자", floorCondition="미흡")
+        a = sv.create(conn, 2, copy.deepcopy(v))
+        b = sv.create(conn, 2, copy.deepcopy(v))
+        self.assertEqual((b["visit_id"], b["visit_number"], b.get("duplicate")), (a["visit_id"], a["visit_number"], True))
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM visits WHERE farm_id=2").fetchone()[0], 1)
+        # 내용이 다르면 같은 날이라도 새 방문이다
+        v.update(floorCondition="양호")
+        c = sv.create(conn, 2, v)
+        self.assertEqual((c["visit_number"], c.get("duplicate")), (2, None))
+
     def test_real_zero_is_kept_and_can_be_cleared(self):
         conn = memory_db()
         v = sv.blank(TODAY)["values"]

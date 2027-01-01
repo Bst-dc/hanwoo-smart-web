@@ -1,14 +1,14 @@
 // 한우 스마트 컨설팅 화면 — 로그인, 농가 선택(왼쪽 사이드바, 좁은 화면은 위쪽 단추), 메뉴 전환(본문 위 탭)을 맡고 각 화면은 pages/*.js 가 그린다.
 //   #/dashboard  #/shipment  #/survey  #/report  #/data
-import { api, card, esc, state, store, toast } from "./api.js?v=6d62d1309c";
-import { destroyCharts } from "./charts.js?v=6d62d1309c";
-import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=6d62d1309c";
-import { renderDashboard } from "./pages/dashboard.js?v=6d62d1309c";
-import { renderData } from "./pages/data.js?v=6d62d1309c";
-import { renderKpi } from "./pages/kpi.js?v=6d62d1309c";
-import { renderShipment } from "./pages/shipment.js?v=6d62d1309c";
-import { renderReport } from "./pages/report.js?v=6d62d1309c";
-import { renderSurvey } from "./pages/survey.js?v=6d62d1309c";
+import { api, card, esc, state, store, toast } from "./api.js?v=975dd79305";
+import { destroyCharts } from "./charts.js?v=975dd79305";
+import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=975dd79305";
+import { renderDashboard } from "./pages/dashboard.js?v=975dd79305";
+import { renderData } from "./pages/data.js?v=975dd79305";
+import { renderKpi } from "./pages/kpi.js?v=975dd79305";
+import { renderShipment } from "./pages/shipment.js?v=975dd79305";
+import { renderReport } from "./pages/report.js?v=975dd79305";
+import { renderSurvey } from "./pages/survey.js?v=975dd79305";
 
 // ---------- 메뉴 ----------
 // render 가 없는 메뉴는 아직 옮기는 중이다 (기존 Streamlit 앱에서 쓴다).
@@ -100,10 +100,10 @@ function showLogin() {
 }
 
 async function showApp(status) {
+  await loadFarms();                 // 먼저 받는다 — 신호가 약해 실패하면 지금 화면에 오류를 보이고 빈 화면으로 두지 않는다
   document.getElementById("login").classList.add("hidden");
   document.getElementById("app").classList.remove("hidden");
   document.getElementById("logout").classList.toggle("hidden", !status.password_required);
-  await loadFarms();
   renderFarmSelect();
   await renderPage();
 }
@@ -133,8 +133,27 @@ initFarmPicker({ onSelect: selectFarm });
 state.onUnauthorized = showLogin;
 window.addEventListener("hashchange", () => { document.getElementById("flash").innerHTML = ""; renderPage(); });
 
+// 처음 열 때 통신이 끊기면(축사 등) 로그인 창도 본문도 숨은 빈 화면이 되지 않게, 오류와 '다시 시도'를 보인다.
+function bootError(e, retry) {
+  let box = document.getElementById("boot-error");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "boot-error";
+    box.setAttribute("role", "alert");
+    box.className = "max-w-md mx-4 sm:mx-auto mt-10 rounded-xl border border-neg/40 bg-white p-4 text-sm";
+    document.body.appendChild(box);
+  }
+  box.innerHTML = `<p class="text-neg">${esc(e.message)}</p>
+    <button type="button" class="mt-3 rounded-lg bg-brand text-white px-4 py-2 min-h-[44px] text-sm font-semibold">다시 시도</button>`;
+  box.querySelector("button").addEventListener("click", () => { box.remove(); retry(); });
+}
+
 (async function start() {
-  const s = await api("/api/auth/status");
-  if (s.logged_in) await showApp(s);
-  else showLogin();
+  try {
+    const s = await api("/api/auth/status");
+    if (s.logged_in) await showApp(s);
+    else showLogin();
+  } catch (e) {
+    bootError(e, start);
+  }
 })();

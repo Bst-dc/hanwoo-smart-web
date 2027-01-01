@@ -103,11 +103,11 @@ def num(v):
 
 
 def grade_text(v):
-    """빈 칸(NaN)을 'nan' 글자로 저장하지 않는다."""
+    """빈 칸(NaN)을 'nan' 글자로 저장하지 않는다. 손으로 적은 '1+등급'·'등외'·'a' 도 저장 형식(1+, D, A)으로 맞춘다."""
     if _blank(v):
         return None
-    v = str(v).strip()
-    return v or None
+    v = re.sub(r"\s+|등급$", "", str(v).strip()).upper()
+    return {"등외": "D", "-": None, "": None}.get(v, v)
 
 
 def excel_gender(v) -> str:
@@ -127,16 +127,24 @@ def excel_date(v) -> tuple[str, int, bool]:
     if _blank(v) or not str(v).strip():
         return DEFAULT_DATE, DEFAULT_YEAR, True
     s = re.sub(r"\.0+$", "", str(v).strip())
+    ymd = None
     if m := re.fullmatch(r"(\d{4})(\d{2})(\d{2})", s):
-        s = "-".join(m.groups())
-    elif m := re.fullmatch(r"(\d{4})\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2})\.?", s):
-        s = f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}"
-    s = s[:10]
+        ymd = m.groups()
+    elif m := re.match(r"(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\.?(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$", s):
+        ymd = m.groups()                                       # 2026-12-05, 2026.12.5, 2026/12/05 00:00
+    elif m := re.fullmatch(r"(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일?", s):
+        ymd = m.groups()
+    elif m := re.fullmatch(r"(\d{2})\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2})\.?", s):
+        ymd = (f"20{m[1]}", m[2], m[3])                        # 26.12.05 → 2026 (2000년 이전 출하는 없다)
+    elif re.fullmatch(r"\d{5}", s):                            # 엑셀 날짜 일련번호(날짜 서식이 빠진 칸)
+        d = pd.Timestamp("1899-12-30") + pd.Timedelta(days=int(s))
+        ymd = (d.year, d.month, d.day)
     try:
-        year = int(s[:4])
-    except ValueError:
-        year = DEFAULT_YEAR
-    return s, year, False
+        d = pd.Timestamp(year=int(ymd[0]), month=int(ymd[1]), day=int(ymd[2]))
+    except (TypeError, ValueError):                            # 읽을 수 없는 값(12/05/2026, '모름')은 지어내지 않고 빈 날짜로 알린다
+        log.warning("엑셀 도축일자를 읽지 못함: %r", s[:20])
+        return DEFAULT_DATE, DEFAULT_YEAR, True
+    return d.strftime("%Y-%m-%d"), d.year, False
 
 
 # ---------------------------------------------------------------- 축평원 조회분

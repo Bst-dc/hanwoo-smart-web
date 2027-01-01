@@ -128,15 +128,17 @@ def yearly_breakdown(conn, farm_id, gender, stats, years=None) -> list[dict]:
 
 def revenue_pair(grades: list, farm_weight, nat_grade: dict | None, nat_weight, table: dict):
     """(농가 두당 추정 매출, 전국 두당 추정 매출). 둘 다 '평균 도체중 × 등급 비율로 섞은 kg당 단가'이고 같은 단가표를 쓴다.
-    전국 등급 비율의 합이 100% 에 못 미치는 몫은 등외로 본다(농가 쪽도 등외를 넣으므로)."""
-    known = [table.get("등외" if g in ("D", None, "") else g) for g in grades]
+    전국 등급 비율의 합이 100% 에 못 미치는 몫은 등외로 본다(농가 쪽도 등외를 넣으므로).
+    등급이 빈 소는 빼고(등외로 치면 매출이 깎여 차이의 부호까지 바뀐다), 단가표에 등외가 없으면 남는 몫 없이 아는 등급끼리 나눈다."""
+    known = [table.get("등외" if g == "D" else g) for g in grades if g not in (None, "")]
     known = [p for p in known if p is not None]
     farm = float(farm_weight) * sum(known) / len(known) if farm_weight is not None and known else None
     nat = None
     shares = {g: float(p) for g, p in (nat_grade or {}).items() if g in table and p is not None}
     if nat_weight is not None and shares:
-        rest = max(0.0, 100.0 - sum(shares.values()))
-        nat = float(nat_weight) * (sum(table[g] * p for g, p in shares.items()) + table["등외"] * rest) / 100
+        rest = max(0.0, 100.0 - sum(shares.values())) if "등외" in table else 0.0
+        total = sum(shares.values()) + rest
+        nat = float(nat_weight) * (sum(table[g] * p for g, p in shares.items()) + table.get("등외", 0) * rest) / total if total else None
     return farm, nat
 
 
@@ -206,7 +208,8 @@ def gender_data(conn, farm_id, stats, prices=None, years=None) -> dict:
 def last_visit(conn, farm_id) -> dict | None:
     r = conn.execute("""SELECT v.id, v.visit_number, v.visit_date, s.survey_data, s.consult_notes, v.consultant_name
                         FROM visits v LEFT JOIN field_surveys s ON s.visit_id = v.id
-                        WHERE v.farm_id = ? ORDER BY v.visit_number DESC LIMIT 1""", (farm_id,)).fetchone()
+                        WHERE v.farm_id = ? ORDER BY v.visit_date DESC, v.visit_number DESC LIMIT 1""", (farm_id,)).fetchone()
+    # 회차가 아니라 방문일로 고른다 — 빠졌던 옛 조사표를 나중에 넣으면 회차가 가장 커도 최신 방문이 아니다
     if r is None:
         return None
     d = {"id": r[0], "visit_number": r[1], "visit_date": r[2], "survey_data": r[3], "consult_notes": r[4], "consultant_name": r[5]}
@@ -219,8 +222,16 @@ def last_visit(conn, farm_id) -> dict | None:
 
 
 _PHONE = re.compile(r"(?<!\d)0\d{1,2}[-. ]?\d{3,4}[-. ]?\d{4}(?!\d)")
-_ANIMAL = re.compile(r"(?<!\d)002[ -]?\d{4}[ -]?\d{4}[ -]?\d(?!\d)")
+_ANIMAL = re.compile(r"(?<!\d)(?:410[ -]?)?002[ -]?\d{4}[ -]?\d{4}[ -]?\d(?!\d)")   # 12자리, 국가번호 410 을 붙인 15자리
+_LONG_NO = re.compile(r"(?<!\d)\d{12,15}(?!\d)")                                      # 그 밖의 긴 번호(귀표·계좌 등)
 _JUMIN = re.compile(r"(?<!\d)\d{6}-[1-4]\d{6}(?!\d)")
+_TITLES = {"컨설턴트", "조사자", "담당", "담당자", "팀장", "과장", "대리", "주임", "계장", "차장", "부장", "지도사", "님"}
+
+
+def scrub_numbers(v: str) -> str:
+    """주민번호·이력번호·긴 번호·전화번호를 표시로 바꾼다."""
+    v = _ANIMAL.sub("(개체번호 삭제)", _JUMIN.sub("(번호 삭제)", v))
+    return _PHONE.sub("(연락처 삭제)", _LONG_NO.sub("(번호 삭제)", v))
 
 
 def redactor(conn, farm_id: int, visit: dict | None):
@@ -233,11 +244,19 @@ def redactor(conn, farm_id: int, visit: dict | None):
         pairs += [(r[0], FARM_TOKEN), (r[1], FARM_TOKEN), (r[2], "(번호 삭제)"), (r[3], "(연락처 삭제)"), (r[4], "(주소 삭제)")]
     pairs += [(raw.get("memberName"), FARM_TOKEN), (raw.get("memberId"), "(번호 삭제)"),
               (raw.get("investigator"), CONSULTANT_TOKEN), ((visit or {}).get("consultant_name"), CONSULTANT_TOKEN)]
-    # '컨설턴트 홍길동' 으로 적힌 조사자는 이름만 따로 적힌 곳도 지운다
-    pairs += [(str(a).split()[-1], b) for a, b in pairs if a and b == CONSULTANT_TOKEN and len(str(a).split()) > 1]
+    # '컨설턴트 홍길동'·'홍길동 컨설턴트' 로 적힌 조사자는 직함을 뺀 이름만 따로 적힌 곳도 지운다
+    pairs += [(w, b) for a, b in list(pairs) if a and b == CONSULTANT_TOKEN and len(str(a).split()) > 1
+              for w in str(a).split() if w not in _TITLES]
+    # 조사표 글에 적힌 다른 농가 이름·대표자(세 글자 이상)
+    pairs += [(n, "(다른 농가)") for n in farm_names(conn)]
     # 두 글자 이상만, 긴 것부터. 한 번에 훑어 바꿔 이미 바꾼 표시를 다시 건드리지 않는다.
-    table = {str(a).strip(): b for a, b in reversed(pairs) if a and len(str(a).strip()) >= 2}
-    names = re.compile("|".join(re.escape(a) for a in sorted(table, key=len, reverse=True))) if table else None
+    # 앞뒤가 영문·숫자면 바꾸지 않는다 — 조합원번호 '28' 이 '28개월' 을 지우지 않게.
+    table = {}
+    for a, b in pairs:
+        a = str(a or "").strip()
+        if len(a) >= (4 if a.isdigit() else 2):                 # 숫자만인 번호는 네 자리 이상만(두세 자리는 두수·월령과 구분이 안 된다)
+            table.setdefault(a, b)                  # 먼저 적힌 것(이 농가 표시)이 이긴다
+    names = re.compile("(?<![0-9A-Za-z])(?:" + "|".join(re.escape(a) for a in sorted(table, key=len, reverse=True)) + ")(?![0-9A-Za-z])") if table else None
 
     def fix(v):
         if isinstance(v, dict):
@@ -246,9 +265,10 @@ def redactor(conn, farm_id: int, visit: dict | None):
             return [fix(x) for x in v]
         if not isinstance(v, str):
             return v
+        v = scrub_numbers(v)                                       # 번호를 먼저 — 이름 표에 든 짧은 번호가 긴 번호 일부를 바꾸지 않게
         if names:
             v = names.sub(lambda m: table[m.group(0)], v)
-        return _PHONE.sub("(연락처 삭제)", _ANIMAL.sub("(개체번호 삭제)", _JUMIN.sub("(번호 삭제)", v)))
+        return v
     return fix
 
 
