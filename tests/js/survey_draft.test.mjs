@@ -61,3 +61,13 @@ test("서버 값 위에 임시본을 얹을 때 새로 생긴 칸과 사료표 �
   assert.deepEqual(m.feed_matrix.비육전기, { "배합사료 품목": "" });
   assert.equal(base.feed_matrix.육성기["배합사료 품목"], "");   // 원래 값은 바꾸지 않는다
 });
+
+test("손댄 칸 목록을 함께 남기고, 예전 임시본(v:1)은 목록을 모른다(null)", () => {
+  const s = fakeStorage();
+  writeDraft(s, 1, 10, { a: 1 }, 5, ["dewormingCount"]);
+  assert.deepEqual(readDraft(s, 1, 10).touched, ["dewormingCount"]);
+  s.setItem(draftKey(1, 11), JSON.stringify({ v: 1, at: 1, farmId: 1, visitId: 11, values: { a: 0 } }));
+  assert.equal(readDraft(s, 1, 11).touched, null);
+  writeDraft(s, 1, 12, { a: 1 });
+  assert.equal(readDraft(s, 1, 12).touched, null);
+});

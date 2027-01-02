@@ -100,7 +100,7 @@ class ShipmentsTest(unittest.TestCase):
 
     def test_profit_uses_weight_and_grade_prices_for_both_sides(self):
         from api.services import auction
-        t = auction.year_table(2025, "거세")[0]
+        t = auction.table_for(None, "거세")[0]                    # 연도를 고르지 않으면 직전 12개월 단가표(2027-01)
         p = self.build(1)["profit"]                              # 2025 거세 2두: 1+ 와 2 등급, 평균 490kg
         self.assertEqual(p["farm"], round(490.0 * (t["1+"] + t["2"]) / 2))
         self.assertEqual((p["per_head"], p["total"]), (round(p["farm"] - p["national"]), p["per_head"] * 2))
@@ -290,3 +290,99 @@ class CowAgeSplitTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _many(rows):
+    """(번호, 성별, 도축일, 도체중, 육질) 여러 마리 — 농가 1. 나머지 칸은 고정값."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(db_schema.SQLITE_DDL)
+    conn.execute("INSERT INTO farms (id, farm_name) VALUES (1, '가농가')")
+    conn.executemany("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year,
+        carcass_weight, grade_quality, grade_yield, bms, ribeye, backfat, month_age) VALUES (1,?,?,?,?,?,?, 'B', 6, 100, 12, 30)""",
+                     [(no, g, d, int(d[:4]), w, q) for no, g, d, w, q in rows])
+    return conn
+
+
+def _herd(prefix, gender, year, n, start=1):
+    return [(f"{prefix}{year}-{i}", gender, f"{year}-0{1 + i % 9}-15", 450 + i, "1+") for i in range(start, start + n)]
+
+
+class DefaultYearTest(unittest.TestCase):
+    """'전체 누적'의 비교 해·성별 (2027-01 토론 결정 1D): 전국값이 있는 마지막 해 안에서 5두 이상인 가장 최근 해."""
+
+    @classmethod
+    def setUpClass(cls):
+        national_stats._cache.update(at=0.0, stats=None, source=None)
+        cls.last = national_stats.latest_year(national_stats.get()[0], "거세")      # 기본값 전국 통계의 마지막 해(2026)
+
+    def build(self, conn, year=None, gender=None):
+        return shipments.build(conn, 1, year, gender, NOW)
+
+    def test_new_year_calves_do_not_take_over_the_default(self):
+        # 마지막 해 거세 25두 + 그다음 해 암소 1두(새해 첫 출하) → 기본 비교는 마지막 해 거세 25두, 새해는 '진행 중' 한 줄
+        new = self.last + 1
+        conn = _many(_herd("s", "거세", self.last, 25) + [("c-new", "암", f"{new}-01-02", 380, "2")])
+        d = self.build(conn)
+        self.assertEqual((d["cmp_year"], d["cmp_gender"], d["total_count"]), (self.last, "거세", 25))
+        self.assertEqual(d["in_progress"], {"year": new, "steer": 0, "cow": 1, "national_last": self.last})
+        self.assertIsNone(d["cmp_note"])
+        self.assertFalse(d["few"])
+        self.assertEqual(d["trend"]["years"][-1], self.last)                  # 추이도 비교 해에서 끝난다
+        # 직접 새해를 고르면 지금 볼 수 있다
+        self.assertEqual(self.build(conn, new)["cmp_year"], new)
+
+    def test_few_steers_fall_back_to_cows_of_the_same_year(self):
+        conn = _many(_herd("s", "거세", self.last, 4) + _herd("c", "암", self.last, 7))
+        d = self.build(conn)
+        self.assertEqual((d["cmp_year"], d["cmp_gender"], d["total_count"]), (self.last, "암", 7))
+        self.assertIn("거세가 4두뿐", d["cmp_note"])
+        self.assertIn("암소 7두로 비교", d["cmp_note"])
+
+    def test_few_in_the_last_year_goes_back_one_year(self):
+        prev = self.last - 1
+        conn = _many(_herd("s", "거세", prev, 7) + _herd("s", "거세", self.last, 2, start=50))
+        d = self.build(conn)
+        self.assertEqual((d["cmp_year"], d["cmp_gender"], d["total_count"]), (prev, "거세", 7))
+        self.assertIn(f"{self.last}년 거세가 2두뿐", d["cmp_note"])
+        self.assertIn(f"{prev}년 거세 7두로 비교", d["cmp_note"])
+        self.assertEqual(d["trend"]["years"][-1], prev)                      # 비교 해보다 뒤의 출하는 추이에 넣지 않는다
+
+    def test_no_year_with_five_stays_on_the_last_year(self):
+        conn = _many(_herd("s", "거세", self.last, 3) + _herd("s", "거세", self.last - 1, 2, start=50))
+        d = self.build(conn)
+        self.assertEqual((d["cmp_year"], d["cmp_gender"], d["few"]), (self.last, "거세", True))
+        self.assertIsNone(d["cmp_note"])
+
+    def test_chosen_gender_counts_only_that_gender(self):
+        conn = _many(_herd("s", "거세", self.last, 9) + _herd("c", "암", self.last, 2) + _herd("c", "암", self.last - 1, 6, start=50))
+        d = self.build(conn, gender="암")
+        self.assertEqual((d["cmp_year"], d["cmp_gender"], d["total_count"]), (self.last - 1, "암", 6))
+
+    def test_farm_with_only_new_year_shipments_keeps_the_newest_year(self):
+        new = self.last + 1
+        conn = _many(_herd("s", "거세", new, 3))
+        d = self.build(conn)
+        self.assertEqual((d["cmp_year"], d["total_count"]), (new, 3))
+
+
+class ChosenYearTest(unittest.TestCase):
+    """과거 연도를 고르면 아래 분석도 그 해 한 해, 추이는 그 해로 끝나는 최대 3년 (2027-01 토론 결정 4B)."""
+
+    def test_analysis_follows_the_chosen_year(self):
+        national_stats._cache.update(at=0.0, stats=None, source=None)
+        conn = _many(_herd("s", "거세", 2023, 6) + _herd("s", "거세", 2024, 9, start=20) + _herd("s", "거세", 2025, 12, start=40))
+        d = shipments.build(conn, 1, 2024, None, NOW)
+        self.assertEqual(d["trend"]["years"], [2023, 2024])                  # 2025 는 넣지 않는다
+        ins = d["insights"]
+        self.assertEqual((ins["years"], ins["n"], ins["single"], ins["span"]), ([2024], 9, True, "2024년"))
+        self.assertEqual(ins["grades"]["n"], 9)
+        self.assertEqual(d["loss"]["years"], [2024])
+        # 전체 누적은 그대로 최근 3년
+        ins = shipments.build(conn, 1, None, None, NOW)["insights"]
+        self.assertEqual((ins["years"], ins["single"], ins["span"]), ([2023, 2024, 2025], False, "2023~2025년"))
+
+    def test_grade_table_of_a_tiny_year_is_marked_few(self):
+        conn = _many(_herd("s", "거세", 2023, 3) + _herd("s", "거세", 2024, 9, start=20))
+        ins = shipments.build(conn, 1, 2023, None, NOW)["insights"]
+        self.assertTrue(ins["grades"]["few"])

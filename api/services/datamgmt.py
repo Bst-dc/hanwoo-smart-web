@@ -59,7 +59,10 @@ def _with_survey(conn, df: pd.DataFrame) -> pd.DataFrame:
             continue
         data[vid] = d if isinstance(d, dict) else {}
     rows = [data.get(v, {}) for v in df["방문ID"]]
-    cols = {}
+    # 옛 양식의 0·기본값은 surveys.interpret 로 읽는다(2027-01): 미조사 0 은 빈칸, 옛 기본값은 따로 표시
+    infos = [surveys.interpret(r) for r in rows]
+    rows = [{k: (None if k in i["unknown"] else v) for k, v in r.items()} for r, i in zip(rows, infos)]
+    cols = {"조사 옛 기록(미확인) 칸": ["·".join(report_data.SURVEY_FIELD_LABELS[k] for k in sorted(i["unchecked"])) or None for i in infos]}
     for k in surveys.FIELDS:
         if k == "feed_matrix":
             for st in surveys.FEED_STAGES:

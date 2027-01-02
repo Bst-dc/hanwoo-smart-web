@@ -1,10 +1,10 @@
 // 1단계 · 출하성적 비교분석 — 성적 입력(축평원 조회·엑셀), 전국 평균과 1:1 비교, 최근 3년 추이, 수익성 추정, 개체별 성적표.
 // 숫자·진단 문구는 서버(/api/farms/{id}/shipments)가 기존 앱과 같은 규칙으로 만들어 준다. 여기서는 그리기만 한다.
-import { api, card, esc, num, table } from "../api.js?v=975dd79305";
-import { keep, lineChart } from "../charts.js?v=975dd79305";
-import { renderInput } from "./shipment_input.js?v=975dd79305";
-import { compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=975dd79305";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=975dd79305";
+import { api, card, esc, num, table } from "../api.js?v=db1da54517";
+import { keep, lineChart } from "../charts.js?v=db1da54517";
+import { renderInput } from "./shipment_input.js?v=db1da54517";
+import { basisNoteText, compareSheetHtml, downloadCompareSheet, openCompareSheet } from "../print_compare.js?v=db1da54517";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, summaryHtml, yieldCauseHtml } from "../insights_view.js?v=db1da54517";
 const GOOD = new Set(["좋음"]);
 const NEUTRAL = new Set(["-", "보통", "평균 수준", "두수 적음", "참고"]);      // 좋고 나쁨을 말하지 않는 판정
 const GENDER_NAME = { 거세: "거세우", 암: "암소" };
@@ -43,6 +43,11 @@ function surveyLinkCard(l) {
       <div class="text-sm font-semibold">${esc(i.item)} <span class="text-neg text-xs">${esc(i.diagnosis)}</span></div>
       <dl class="flex flex-wrap gap-x-4 gap-y-1 text-sm mt-1">${i.known.map((k) => `<div><dt class="inline text-muted">${esc(k.label)}</dt> <dd class="inline font-semibold">${esc(k.value)}</dd></div>`).join("")}</dl></div>`).join("")}
     ${missing.length ? `<p class="text-sm border-t border-line pt-2"><b>다음 방문 때 확인할 것</b> <span class="text-muted">${esc(missing.join(", "))}</span></p>` : ""}`);
+}
+
+function basisNoteHtml(d) {
+  const lines = basisNoteText(d);
+  return lines.length ? `<div class="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm space-y-1">${lines.map((t) => `<p>${esc(t)}</p>`).join("")}</div>` : "";
 }
 
 // 암소 월령 구간별 성적 — 비교한 해와 최근 3년
@@ -188,7 +193,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
   if (!isCurrent()) return;           // 기다리는 사이 다른 화면으로 옮겼으면 그리지 않는다
 
   const yearCaption = filters.year ? `${filters.year}년` : "전체 누적";             // 개체별 성적표 범위
-  const cmpCaption = filters.year ? `${filters.year}년` : (d.cmp_year ? `가장 최근 해 ${d.cmp_year}년` : "전체 누적");   // 전국 비교 범위
+  const cmpCaption = filters.year ? `${filters.year}년` : (d.cmp_year ? `${d.cmp_year}년` : "전체 누적");   // 전국 비교 범위
   const gName = GENDER_NAME[d.cmp_gender] || d.cmp_gender;
   const seg = (val, label) => `<button data-g="${val}" class="gseg px-4 py-2 min-h-[44px] ${val ? "border-l border-line" : ""} ${filters.gender === val ? "bg-brand text-white font-semibold" : "bg-white text-muted"}" aria-pressed="${filters.gender === val}">${label}</button>`;
 
@@ -198,16 +203,19 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
   } else {
     if (!document.getElementById("ins-css")) document.head.insertAdjacentHTML("beforeend", `<style id="ins-css">${INSIGHTS_CSS}</style>`);
     const ins = d.insights;
-    // 추가 분석은 최근 3년(추이와 같은 해들) — 전국 값은 그 해들의 평균
+    // 추가 분석: 전체 누적이면 추이와 같은 해들(전국은 그 해들을 농가 두수로 가중), 연도를 고르면 그 해 한 해(2027-01)
     const yrs = ins?.years || [];
-    const span = yrs.length > 1 ? `최근 ${yrs.length}년(${yrs[0]}~${yrs.at(-1)})` : yrs.length ? `${yrs[0]}년` : "전체";
-    const natLabel = yrs.length > 1 ? `${yrs.length}년 평균` : `${yrs[0] ?? ""}년`;
+    const span = yrs.length > 1 ? `${yrs[0]}~${yrs.at(-1)}년` : yrs.length ? `${yrs[0]}년` : "전체";
+    const natLabel = yrs.length > 1 ? `${yrs[0]}~${yrs.at(-1)}년 두수 가중` : `${yrs[0] ?? ""}년`;
     const scope = ins ? `${esc(GENDER_NAME[ins.gender] || ins.gender)} · ${span} ${num(ins.n)}두 · 전국은 ${natLabel}` : "";
     const grades = gradesHtml(ins?.grades, GENDER_NAME[ins?.gender] || "", `전국 ${natLabel}`);
     const spread = spreadHtml(ins?.spread);
     const yieldCause = yieldCauseHtml(ins?.yield_cause);
     // 화면이 길어(PC 7천 px) 위에 구역 바로가기를 둔다(12-17). 깊은 분석(육량 원인·개체별 편차)은 처음에 접어 둔다.
     const est = (d.national_source?.estimated?.[d.cmp_gender] || []).includes(d.national_year) ? " · 도체성적은 추정치" : "";
+    const natThrough = d.national_source?.through?.[String(d.national_year)];
+    const natCaption = `전국 ${d.national_year}년${natThrough ? `(${natThrough}월까지)` : ""} 평균${est}`;
+    const basisNote = basisNoteHtml(d);
     const jumps = [["sh-sec-summary", "요약", ins?.summary], ["sh-sec-compare", "전국 비교", 1], ["sh-sec-trend", "추이", 1],
       ["sh-sec-grades", "등급 분포", grades], ["sh-sec-yield", "육량 원인", yieldCause], ["sh-sec-spread", "개체별 편차", spread],
       ["sh-sec-cow", "월령별", d.cow_age?.rows?.length], ["sh-sec-price", "받은 단가", d.price_compare], ["sh-sec-loss", "놓친 돈", d.loss?.has_data], ["sh-records-title", "개체별 성적표", 1]].filter((j) => j[2]);
@@ -217,9 +225,10 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
     body = `
       <nav class="flex gap-2 mt-4 text-sm overflow-x-auto sm:flex-wrap sm:overflow-visible" style="scrollbar-width:none" aria-label="구역 바로가기">${jumps.map(([id, label]) =>
         `<a href="#${id}" data-jump="${id}" class="flex-none whitespace-nowrap rounded-full border border-line bg-white px-3 py-1.5 text-muted hover:text-ink">${label}</a>`).join("")}</nav>
-      ${ins?.summary ? `<h3 id="sh-sec-summary" class="text-base font-bold mt-5 mb-1 scroll-mt-4">요약 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균${est})</span></h3>
+      ${basisNote}
+      ${ins?.summary ? `<h3 id="sh-sec-summary" class="text-base font-bold mt-5 mb-1 scroll-mt-4">요약 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · ${esc(natCaption)})</span></h3>
       ${card(summaryHtml(ins.summary))}` : ""}
-      <h3 id="sh-sec-compare" class="text-base font-bold mt-5 mb-1 scroll-mt-4">전국 1:1 비교 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · 전국 ${d.national_year}년 평균${est})</span></h3>
+      <h3 id="sh-sec-compare" class="text-base font-bold mt-5 mb-1 scroll-mt-4">전국 1:1 비교 <span class="text-sm font-normal text-muted">(${esc(gName)} 기준 · ${esc(cmpCaption)} · ${esc(natCaption)})</span></h3>
       ${d.gender_forced ? `<p class="text-xs text-muted mb-2">※ 성별 '전체'여도 전국 비교는 성별이 섞이지 않게 ${esc(gName)} 출하분만으로 계산합니다. 아래 개체별 성적표에는 전체 개체가 나옵니다.</p>` : ""}
       <div class="grid gap-3 xl:grid-cols-[3fr_2fr] items-start">
         <div class="space-y-3 min-w-0">${card(comparisonTable(d.comparison))}${surveyLinkCard(d.survey_link)}</div>
@@ -234,7 +243,7 @@ export async function renderShipment(el, { farm, farms, onPickFarm, onSaved = as
 
       ${d.cow_age?.rows?.length ? `<h3 id="sh-sec-cow" class="text-base font-bold mt-6 mb-1 scroll-mt-4">암소 월령별 성적</h3>${cowAgeCard(d.cow_age)}` : ""}
 
-      <h3 id="sh-sec-trend" class="text-base font-bold mt-6 mb-2 scroll-mt-4">최근 ${d.trend.years.length}년 추이 <span class="text-sm font-normal text-muted">(${d.trend.years[0]}~${d.trend.years.at(-1)}년)</span></h3>
+      <h3 id="sh-sec-trend" class="text-base font-bold mt-6 mb-2 scroll-mt-4">연도별 추이 <span class="text-sm font-normal text-muted">(${d.trend.years.length > 1 ? `${d.trend.years[0]}~${d.trend.years.at(-1)}년` : `${d.trend.years[0]}년`})</span></h3>
       ${card(`
         <div class="flex flex-wrap items-center gap-3 mb-3">
           <div id="sh-view" class="inline-flex rounded-xl border border-line overflow-hidden text-sm" role="group" aria-label="추이 보기 방식">

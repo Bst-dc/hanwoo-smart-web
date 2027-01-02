@@ -1,6 +1,6 @@
 // 농가 컨설팅 KPI 보고서 A4 인쇄 · HTML 내려받기.
 // 이미 불러온 /api/kpi 응답(d)으로 A4 2쪽 분량의 독립 HTML 보고서를 만들어 새 탭에서 연다.
-import { esc, num } from "./api.js?v=975dd79305";
+import { esc, num } from "./api.js?v=db1da54517";
 
 const fmt1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
 const won = (v) => (v === null || v === undefined ? "-" : `${Math.round(Number(v)).toLocaleString("ko-KR")}원`);
@@ -83,23 +83,16 @@ export function buildKpiReportHtml(d) {
     </tr>`;
   }).join("");
 
-  const baRows = ba.comparable_farms > 0 ? [
-    ["1+ 이상 출현율", ba.before.q1plus, ba.after.q1plus, ba.delta.q1plus, "%", "%p", "up", 1],
-    ["1++ 출현율", ba.before.q1pp, ba.after.q1pp, ba.delta.q1pp, "%", "%p", "up", 1],
-    ["평균 도체중", ba.before.carcass_weight, ba.after.carcass_weight, ba.delta.carcass_weight, "kg", "kg", "up", 1],
-    ["근내지방도 (BMS)", ba.before.bms, ba.after.bms, ba.delta.bms, "점", "점", "up", 1],
-    ["평균 출하월령", ba.before.month_age, ba.after.month_age, ba.delta.month_age, "개월", "개월", "down", 1],
-    ["평균 경락단가", ba.before.price_per_kg, ba.after.price_per_kg, ba.delta.price_per_kg, "원/kg", "원", "up", 0],
-    ["두당 평균 수취액", ba.before.total_price, ba.after.total_price, ba.delta.total_price, "원", "원", "up", 0],
-  ].map(([label, bef, aft, dlt, u, du, better, dg]) => {
-    const fVal = (v) => (v === null || v === undefined ? "-" : dg === 0 ? `${Math.round(v).toLocaleString("ko-KR")}${u}` : `${fmt1(v)}${u}`);
-    return `<tr>
-      <th class="l" scope="row">${esc(label)}</th>
-      <td class="r">${fVal(bef)}</td>
-      <td class="r b">${fVal(aft)}</td>
-      <td class="r ${toneCls(dlt, better)}">${signed(dlt, du, dg)}</td>
-    </tr>`;
-  }).join("") : "";
+  // 전·후 효과(2027-01 토론 결정): 전국 흐름을 뺀 변화만, 조건을 채우기 전에는 '판단할 출하 아직 없음'
+  const st = ba.status || {}, rule = ba.rule || {};
+  const waitHtml = `<div class="empty"><b>판단할 출하 아직 없음</b> — 컨설팅 효과는 첫 방문 ${rule.lag_months}개월 뒤에 나간 소부터 셉니다. 농가마다 전·후 각 ${rule.min_farm_heads}두 이상인 농가가 ${rule.min_farms}곳, 후 출하가 ${rule.min_after_heads}두 모이면 보여 줍니다.<br>
+    지금(${esc(genderName(filters.gender))}): 방문 농가 ${num(st.visited_farms)}곳 · ${rule.lag_months}개월이 지난 출하가 있는 농가 ${num(st.farms_with_after)}곳 ${num(st.after_heads)}두 · 조건을 채운 농가 ${num(st.eligible_farms)}곳 · 그중 단가 기록 ${num(st.priced_after_heads)}두 · 아직 ${rule.lag_months}개월이 안 된 출하 ${num(st.waiting_heads)}두</div>`;
+  const baRows = ba.ready ? ba.metrics.map((m) => `<tr>
+      <th class="l" scope="row">${esc(m.label)}</th>
+      <td class="r">${signed(m.raw, m.unit)}</td>
+      <td class="r">${signed(m.national, m.unit)}</td>
+      <td class="r b ${toneCls(m.adjusted, m.better)}">${signed(m.adjusted, m.unit)}</td>
+    </tr>`).join("") : "";
 
   const topRows = ba.top_farms.map((f, i) => `<tr>
     <td>${i + 1}</td>
@@ -107,9 +100,9 @@ export function buildKpiReportHtml(d) {
     <td>${esc(f.region || "-")}</td>
     <td>${esc(f.first_visit_date)}</td>
     <td>${num(f.before_heads)} / ${num(f.after_heads)}</td>
-    <td class="r">${fmt1(f.before_q1plus)}% → <b>${fmt1(f.after_q1plus)}%</b> <span class="${toneCls(f.delta_q1plus, "up")}">(${signed(f.delta_q1plus, "%p")})</span></td>
-    <td class="r">${fmt1(f.before_weight)} → <b>${fmt1(f.after_weight)}kg</b></td>
-    <td class="r">${f.delta_total === null ? "-" : `<span class="${toneCls(f.delta_total, "up")}">${signed(f.delta_total, "원", 0)}</span>`}</td>
+    <td class="r">${fmt1(f.before_q1plus)}% → <b>${fmt1(f.after_q1plus)}%</b></td>
+    <td class="r ${toneCls(f.adj_q1plus, "up")}">${signed(f.adj_q1plus, "%p")}</td>
+    <td class="r">${f.price_farm === undefined ? "-" : `<span class="${toneCls(f.price_farm, "up")}">${signed(f.price_farm, "원/kg", 0)}</span>`}</td>
   </tr>`).join("");
 
   const body = `
@@ -149,8 +142,8 @@ export function buildKpiReportHtml(d) {
     </div>
     <div class="kpi-box">
       <div class="k">컨설팅 전·후 개선 농가</div>
-      <div class="v">${ba.improved_rate === null ? "-" : `${fmt1(ba.improved_rate)}%`}</div>
-      <div class="s">${num(ba.improved_farms)} / ${num(ba.comparable_farms)}호 (1+이상 ${signed(ba.delta.q1plus, "%p")})</div>
+      <div class="v">${ba.ready && ba.improved_rate !== null ? `${fmt1(ba.improved_rate)}%` : "-"}</div>
+      <div class="s">${ba.ready ? `${num(ba.improved_farms)} / ${num(ba.comparable_farms)}호 (전국 흐름을 뺀 1+ 기준)` : "판단할 출하 아직 없음"}</div>
     </div>
     <div class="kpi-box">
       <div class="k">두당 평균 수취액</div>
@@ -181,40 +174,41 @@ export function buildKpiReportHtml(d) {
   </table>
 
   <div class="page2">
-    <h2>3. 컨설팅 전·후 개선 효과 (성과 KPI) <small>최초 방문일 기준 전·후 출하 비교 가능 ${num(ba.comparable_farms)}호 (전 ${num(ba.before.heads)}두 → 후 ${num(ba.after.heads)}두)</small></h2>
-    ${ba.small_sample && ba.comparable_farms > 0 ? `<div class="empty">참고용: 비교 가능 ${num(ba.comparable_farms)}호·컨설팅 후 ${num(ba.after.heads)}두로 표본이 적고, 방문 뒤 출하된 소는 대부분 컨설팅 전에 키운 소입니다.</div>` : ""}
-    ${ba.comparable_farms > 0 ? `
+    <h2>3. 컨설팅 전·후 개선 효과 (성과 KPI) <small>첫 방문 직전 12개월 대 첫 방문 12개월 뒤 · 같은 기간 전국 변화를 뺌</small></h2>
+    ${ba.ready ? `
     <table>
       <colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup>
-      <thead><tr><th class="l">핵심 지표</th><th>컨설팅 전</th><th>컨설팅 후</th><th>전·후 변화</th></tr></thead>
+      <thead><tr><th class="l">지표 (${num(ba.comparable_farms)}호 · 후 ${num(st.eligible_after_heads)}두)</th><th>관리 농가 전→후</th><th>같은 기간 전국</th><th>전국 흐름을 뺀 변화</th></tr></thead>
       <tbody>${baRows}</tbody>
-    </table>` : `<div class="empty">최초 방문일 기준 전·후 출하성적이 모두 등록된 비교 대상 농가가 아직 없습니다.</div>`}
+    </table>` : waitHtml}
 
-    <h2>4. 농가 수익성 · 경제적 파급효과 <small>단가·수취액 기록 ${num(ec.priced_heads)}두 기준 (${num(ec.min_priced_heads)}두 미만이면 평균 생략)</small></h2>
+    <h2>4. 농가 수익성 · 경제적 파급효과 <small>평균은 단가·수취액 기록 ${num(ec.priced_heads)}두 기준 (${num(ec.min_priced_heads)}두 미만이면 생략)</small></h2>
     <div class="econ-grid">
       <div class="econ-card">
         <div class="k">평균 경락단가 (${esc(periodLabel)})</div>
         <div class="v">${ec.avg_price_per_kg ? `${num(ec.avg_price_per_kg)}원/kg` : "-"}</div>
-        <div class="s">전·후 변화: ${signed(ec.delta_price_per_kg, "원/kg", 0)}</div>
+        <div class="s">${num(ec.priced_heads)}두 기준</div>
       </div>
       <div class="econ-card">
         <div class="k">두당 평균 수취액 (${esc(periodLabel)})</div>
         <div class="v">${won(ec.avg_total_price)}</div>
-        <div class="s">전·후 변화: ${signed(ec.delta_total_price_per_head, "원/두", 0)}</div>
+        <div class="s">${num(ec.priced_heads)}두 기준</div>
       </div>
       <div class="econ-card hi">
-        <div class="k">추정 총 농가 소득 증대 효과</div>
-        <div class="v ${toneCls(ec.estimated_total_gain, "up")}">${ec.estimated_total_gain === null ? "-" : signed(ec.estimated_total_gain, "원", 0)}</div>
-        <div class="s">두당 증가액 × 컨설팅 후 ${num(ec.after_priced_heads)}두</div>
+        <div class="k">추정 농가 소득 효과 (시세 변동 제외)</div>
+        <div class="v ${toneCls(ec.estimated_total_gain, "up")}">${ec.money_ready ? signed(ec.estimated_total_gain, "원", 0) : "-"}</div>
+        <div class="s">${ec.money_ready
+          ? `시세 변동 ${signed(ec.gain_market, "원", 0)} · 농가 몫 ${signed(ec.estimated_total_gain, "원", 0)} (kg당 ${signed(ec.per_kg_farm, "원", 0)})${ec.uncertain ? "<br>두수가 적어 아직 우연과 구별되지 않습니다" : ""}`
+          : `판단할 출하 아직 없음 · 조건을 채운 단가 기록 ${num(ec.priced_farms)}곳 ${num(ec.priced_after_heads)}두`}</div>
       </div>
     </div>
 
-    <h2>5. 우수 개선 농가 사례 TOP 5 <small>1+ 이상 출현율 개선 폭 순</small></h2>
+    <h2>5. 개선 농가 사례 TOP 5 <small>전국 흐름을 뺀 1+ 이상 출현율 변화 순</small></h2>
     ${ba.top_farms.length ? `
     <table>
-      <thead><tr><th>순위</th><th class="l">농가명</th><th>지역</th><th>최초 방문일</th><th>두수(전/후)</th><th>1+ 이상 출현율 (전→후)</th><th>도체중 (전→후)</th><th>두당 수취액 변화</th></tr></thead>
+      <thead><tr><th>순위</th><th class="l">농가명</th><th>지역</th><th>최초 방문일</th><th>두수(전/후)</th><th>1+ 이상 (전→후)</th><th>전국 흐름을 뺀 1+ 변화</th><th>단가 농가 몫</th></tr></thead>
       <tbody>${topRows}</tbody>
-    </table>` : `<div class="empty">우수 개선 농가 사례를 집계할 전·후 비교 데이터가 아직 없습니다.</div>`}
+    </table>` : `<div class="empty">판단할 출하가 모이면 사례를 보여 줍니다.</div>`}
 
     <div class="doc-foot">
       <span>※ 전국 평균은 농가 출하 연도 비중에 맞춘 가중평균(축평원 KOSIS·통계연보 기준)입니다.</span>

@@ -1,8 +1,10 @@
 """출하성적 추가 분석 (2026-12): 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 
 자료 범위(2026-12-10 사용자 요청으로 바꿈): 비교 성별(cmp_gender) 한 가지, '최근 3년 추이'와 같은 최근 3년의 모든 소.
-한 해만 보면 두수가 적어(예: 6두) 편차·비율이 흔들린다. 전국 값은 해마다 다르므로 그 3년의 단순 평균과 비교한다.
-등급 분포는 3년 합계와 함께 연도별 비율(그 해 전국 비율과 나란히)도 낸다.
+한 해만 보면 두수가 적어(예: 6두) 편차·비율이 흔들린다. 전국 값은 해마다 다르므로 그 3년의 전국 값을 농가의 해마다 두수로 가중해 비교한다
+(2027-01: 예전 단순 평균은 두수가 한 해에 몰린 농가에서 기준이 어긋났다).
+연도를 직접 고르면(2027-01 토론 결정) 그 해 한 해만 본다 — 인쇄물 앞장(그 해 비교표)과 같은 소 이야기를 하게.
+등급 분포는 합계와 함께 연도별 비율(그 해 전국 비율과 나란히)도 낸다.
 
 운영 자료 검사(2026-12-10, 2,888두)에서 본 것:
 - 육질등급에 'D'(등외)가 있고 그 개체는 육량등급·BMS 가 비어 있다 → 등외 줄로 따로 세고 교차표에서는 뺀다.
@@ -19,6 +21,7 @@ YIELD = ["A", "B", "C"]
 SPREAD_MIN = 5            # 편차·하위 개체는 이 두수 이상일 때만
 BOTTOM_SHARE = 0.2        # 도체중 하위 20%
 BOTTOM_SHOW = 10          # 하위 개체 표는 최대 10두
+BOTTOM_MIN = 2            # 요약의 '하위 N두' 문장은 하위가 2두 이상(8두 이상)일 때만
 
 SELECT = """
 SELECT animal_no, slaughter_year, carcass_weight, bms, grade_quality, grade_yield, backfat, ribeye, month_age
@@ -33,16 +36,19 @@ def _rows(conn, farm_id: int, gender: str, years: list[int] | None):
     return conn.execute(sql, (farm_id, gender, *years)).fetchall()
 
 
-def nat_mean(by_year: dict | None, years: list[int], key: str | None = None):
-    """전국 값의 연도 평균. by_year: {연도: 값} 또는 {연도: {key: 값}}. 값이 있는 해만 평균, 하나도 없으면 None."""
+def nat_mean(by_year: dict | None, years: list[int], key: str | None = None, weights: dict | None = None):
+    """전국 값의 연도 평균. by_year: {연도: 값} 또는 {연도: {key: 값}}. weights: {연도: 농가 두수} — 주면 두수 가중.
+    값이 있는 해만 평균, 하나도 없으면 None."""
     vals = []
     for y in years:
         v = (by_year or {}).get(y)
         if key is not None:
             v = (v or {}).get(key)
-        if v is not None:
-            vals.append(float(v))
-    return round(sum(vals) / len(vals), 1) if vals else None
+        w = 1 if weights is None else weights.get(y, 0)
+        if v is not None and w:
+            vals.append((float(v), w))
+    total = sum(w for _, w in vals)
+    return round(sum(v * w for v, w in vals) / total, 1) if total else None
 
 
 def _pct(n: int, total: int) -> float:
@@ -74,6 +80,7 @@ def grades(rows, nat_q: dict | None, nat_y: dict | None) -> dict:
         "cross": [[cross[q][y] for y in YIELD] for q in QUALITY],
         "q1plus": _pct(q_cnt["1++"] + q_cnt["1+"], total),
         "nat_q1plus": nat_q.get("1+이상"),
+        "few": total < SPREAD_MIN,          # 5두 미만: 화면은 두수만 보이고 전국 대비 차이·판정은 숨긴다
     }
 
 
@@ -262,7 +269,7 @@ def _sentence(key: str, diff: float) -> str:
 
 
 def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: str = "", low_backfat: bool = False,
-            judged: dict | None = None) -> dict:
+            judged: dict | None = None, single: bool = False) -> dict:
     """judged: 비교표 판정 {key: 진단 문구}. '평균 수준'·'두수 적음'·'참고'인 항목은 잘된 점·보완할 점에 넣지 않아 표와 어긋나지 않게 한다.
     values/national: {key: 농가값/전국값}. 잘하는 점·함께 볼 점을 격차가 큰(전국 대비 비율) 순으로 3개까지.
     low_backfat: 비교표가 등지방을 얇다는 까닭으로 '보완 필요'로 판정한 경우(도체중·BMS·등심 중 2개 이상이 낮고 등지방도 낮음 — shipments._flag_low_backfat).
@@ -294,13 +301,14 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
             good.append(f"근내지방도가 3년 연속 올랐습니다 ({a:.1f} → {c:.1f}).")
         elif a > b > c:
             watch.append(f"근내지방도가 3년 연속 내렸습니다 ({a:.1f} → {c:.1f}).")
-    # 하위 개체: 근내지방도를 먼저(사용자 요청 2026-12-10), 그다음 도체중
-    if sp.get("has_data") and (sp.get("bms_lift") or 0) >= 0.3:
+    # 하위 개체: 근내지방도를 먼저(사용자 요청 2026-12-10), 그다음 도체중. 하위가 1두뿐(8두 미만)이면 소 한 마리 이야기라 쓰지 않는다.
+    if sp.get("has_data") and (sp.get("bms_lift") or 0) >= 0.3 and sp.get("bms_bottom_n", 0) >= BOTTOM_MIN:
         watch.append(f"{span}근내지방도 하위 {sp['bms_bottom_n']}두가 농가 평균을 {sp['bms_lift']:.1f} 끌어내립니다.")
-    if sp.get("has_data") and sp["lift"] >= 5:
+    if sp.get("has_data") and sp["lift"] >= 5 and sp.get("bottom_n", 0) >= BOTTOM_MIN:
         watch.append(f"{span}도체중 하위 {sp['bottom_n']}두가 농가 평균을 {sp['lift']:.1f} kg 끌어내립니다.")
     if few:
-        watch.insert(0, "비교한 해의 출하가 5두 미만이라 한두 마리에 평균이 크게 흔들립니다. 판정하지 않았으니 최근 3년 성적을 함께 보세요.")
+        watch.insert(0, "비교한 해의 출하가 5두 미만이라 한두 마리에 평균이 크게 흔들립니다. 판정하지 않았으니 "
+                     + ("추이 그래프에서 그 앞 해 성적을 함께 보세요." if single else "최근 3년 성적을 함께 보세요."))
     if not watch:
         watch.append("전국 평균보다 뚜렷하게 못한 항목이 없습니다. 지금 관리를 유지하세요." if judged
                      else "모든 항목이 전국 평균 이상입니다. 지금 관리를 유지하세요.")
@@ -315,16 +323,25 @@ def summary(values: dict, national: dict, sp: dict, trend: dict | None, span: st
     return {"kpis": kpis, "good": good, "watch": watch}
 
 
+def span_label(years: list[int]) -> str:
+    """'2024~2026년 ' 또는 '2023년 ' (요약 문장 앞에 붙이는 기간 — '최근' 대신 연도를 그대로 적는다)."""
+    years = sorted(years or [])
+    if not years:
+        return ""
+    return f"{years[0]}년 " if len(years) == 1 else f"{years[0]}~{years[-1]}년 "
+
+
 def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: dict, national: dict, trend: dict | None, low_backfat: bool = False,
-          judged: dict | None = None) -> dict:
-    """화면·인쇄용 묶음. years: 최근 3년(오름차순). values/national: 전국 1:1 비교(한 해)의 농가값·전국값 — 한 장 요약용.
+          judged: dict | None = None, single: bool = False) -> dict:
+    """화면·인쇄용 묶음. years: 최근 3년(오름차순) 또는 고른 해 하나(single). values/national: 전국 1:1 비교(한 해)의 농가값·전국값 — 한 장 요약용.
     한 부분이 실패해도 나머지는 보이게 부분마다 따로 잡는다."""
     years = sorted(years or [])
     rows = _rows(conn, farm_id, gender, years)
+    heads = {y: sum(1 for r in rows if r["slaughter_year"] == y) for y in years}       # 전국 값 가중치
     gq, gy = nat.get("grade_quality") or {}, nat.get("grade_yield") or {}
-    out = {"gender": gender, "years": years, "n": len(rows)}
+    out = {"gender": gender, "years": years, "n": len(rows), "single": single, "span": span_label(years).strip()}
     try:
-        g = grades(rows, {q: nat_mean(gq, years, q) for q in QUALITY + ["1+이상"]}, {y: nat_mean(gy, years, y) for y in YIELD})
+        g = grades(rows, {q: nat_mean(gq, years, q, heads) for q in QUALITY + ["1+이상"]}, {y: nat_mean(gy, years, y, heads) for y in YIELD})
         g["by_year"] = []
         for y in years:
             ry = [r for r in rows if r["slaughter_year"] == y]
@@ -336,18 +353,20 @@ def build(conn, farm_id: int, gender: str, years: list[int], nat: dict, values: 
         log.warning("등급 분포 계산 실패 (%s)", type(e).__name__)
         out["grades"] = None
     try:
-        out["spread"] = spread(rows, nat_mean(nat.get("도체중"), years), nat_mean(nat.get("BMS"), years),
+        out["spread"] = spread(rows, nat_mean(nat.get("도체중"), years, weights=heads), nat_mean(nat.get("BMS"), years, weights=heads),
                                nat.get("도체중") or {}, nat.get("BMS") or {})
     except Exception as e:                       # noqa: BLE001
         log.warning("개체 편차 계산 실패 (%s)", type(e).__name__)
         out["spread"] = {"has_data": False, "n": len(rows), "min_n": SPREAD_MIN}
     try:
-        out["yield_cause"] = yield_cause(rows, nat_mean(nat.get("등지방"), years), nat_mean(nat.get("단면적"), years), nat_mean(nat.get("도체중"), years), gender)
+        out["yield_cause"] = yield_cause(rows, nat_mean(nat.get("등지방"), years, weights=heads), nat_mean(nat.get("단면적"), years, weights=heads),
+                                         nat_mean(nat.get("도체중"), years, weights=heads), gender)
     except Exception as e:                       # noqa: BLE001
         log.warning("육량등급 원인 계산 실패 (%s)", type(e).__name__)
         out["yield_cause"] = None
     try:
-        out["summary"] = summary(values, national, out["spread"], trend, span=f"최근 {len(years)}년 " if len(years) > 1 else "", low_backfat=low_backfat, judged=judged)
+        out["summary"] = summary(values, national, out["spread"], trend, span=span_label(years), low_backfat=low_backfat, judged=judged,
+                                 single=single)
     except Exception as e:                       # noqa: BLE001
         log.warning("한 장 요약 계산 실패 (%s)", type(e).__name__)
         out["summary"] = None

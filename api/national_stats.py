@@ -38,6 +38,11 @@ MANUAL = {
     ("거세", "단면적", 2026): 103.6,
 }
 
+# 손으로 넣은 해가 몇 월까지의 누계인지 (2027-01 토론 결정). 적지 않은 해는 12월까지(한 해 전체)로 본다.
+# 예: 7월에 2027년 1~6월 누계를 BASELINE·MANUAL 에 넣으면 THROUGH[2027] = 6. 화면은 '전국 2027년(6월까지)'으로 적는다.
+# 운영: 전국 누계는 적어도 7월(상반기)과 연말 두 번 넣는다 — 넣기 전까지 기본 화면은 전국값이 있는 마지막 해로 비교한다(shipments.pick_default).
+THROUGH: dict[int, int] = {}
+
 YEARBOOK = {
     "거세": {
         "도체중": {2023: 467.0, 2024: 470.6, 2025: 478.1},
@@ -302,6 +307,7 @@ def get() -> tuple[dict, dict]:
         # 실패(baseline)는 오래 붙잡지 않고 10분 뒤 다시 시도한다
         source["estimated_years"] = estimated_years(stats)
         source["estimated"] = {g: estimated_years(stats, g) for g in YEARBOOK}     # 성별마다 (거세 2026 은 확인값 MANUAL 이라 추정이 아니다)
+        source["through"] = {str(y): m for y, m in THROUGH.items() if m < 12}        # 한 해 전체가 아닌 해: {연도: 마지막 달}
         _cache.update(at=now - (CACHE_SECONDS - 600 if source["kosis"] == "baseline" else 0), stats=stats, source=source)
         return stats, source
 

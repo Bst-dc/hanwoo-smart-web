@@ -155,6 +155,64 @@ def alert(conn, farm_code: str | None):
             "drop": None if r["bms_drop"] is None else bool(r["bms_drop"]), "risk": _num(r["risk"]), "updated_at": _when(r["updated_at"])}
 
 
+GENDER_WORD = {"거세": "거세", "암": "암소"}
+
+
+def _naive(cnt: dict, year: int, gender: str | None) -> str:
+    """예전 규칙의 성별: 고른 성별, 아니면 그 해 거세가 한 마리라도 있으면 거세."""
+    return gender or ("거세" if cnt.get((year, "거세"), 0) > 0 else "암")
+
+
+def pick_default(cnt: dict, gender: str | None, nat_all: dict) -> tuple[int | None, str | None, dict]:
+    """'전체 누적'(연도를 고르지 않음)의 비교 해·성별 — 2027-01 토론 결정(1D).
+    전국값이 있는 마지막 해를 끝으로 한 3년 안에서, 비교 성별이 MIN_JUDGE 두 이상인 가장 최근 해. 성별 '전체'는 그 해
+    거세가 5두 이상이면 거세, 아니면 암이 5두 이상이면 암. 그런 해가 없으면 전국값이 있는 해까지의 가장 최근 출하 해(두수 적음).
+    전국값이 있는 해까지 출하가 하나도 없으면(새 농가) 가장 최근 출하 해.
+    cnt: {(연도, 성별): 두수}. 돌려줌: (연도, 성별, 안내 정보)."""
+    genders = (gender,) if gender else ("거세", "암")
+    ny = {g: national_stats.latest_year(nat_all, g) for g in genders}
+    top = max((v for v in ny.values() if v), default=None)
+    have = sorted({y for (y, g) in cnt if g in genders}, reverse=True)
+    if not have:
+        return None, gender or "암", {}
+    info = {"national_last": top}
+    if top is not None:
+        for y in range(top, top - 3, -1):
+            for g in genders:
+                if ny[g] and y <= ny[g] and cnt.get((y, g), 0) >= MIN_JUDGE:
+                    return y, g, info
+        upto = [y for y in have if y <= top]
+        if upto:
+            return upto[0], _naive(cnt, upto[0], gender), info
+    return have[0], _naive(cnt, have[0], gender), info
+
+
+def default_note(cnt: dict, gender: str | None, cmp_year: int, cmp_gender: str, national_last: int | None) -> str | None:
+    """비교 해·성별을 바꾼 까닭 한 줄(화면·인쇄물이 같이 쓴다). 바꾸지 않았으면 None."""
+    genders = (gender,) if gender else ("거세", "암")
+    upto = sorted({y for (y, g) in cnt if g in genders and (national_last is None or y <= national_last)}, reverse=True)
+    if not upto:
+        return None
+    last = upto[0]
+    g0 = _naive(cnt, last, gender)
+    if (last, g0) == (cmp_year, cmp_gender):
+        return None
+    n0, n1 = cnt.get((last, g0), 0), cnt.get((cmp_year, cmp_gender), 0)
+    where = f"{cmp_year}년 {GENDER_WORD[cmp_gender]} {n1}두" if cmp_year != last else f"{GENDER_WORD[cmp_gender]} {n1}두"
+    return f"{last}년 {GENDER_WORD[g0]}가 {n0}두뿐이라 판정할 수 없어 {where}로 비교했습니다."
+
+
+def in_progress(cnt: dict, national_last: int | None) -> dict | None:
+    """전국값이 아직 없는 해(올해)의 출하 두수 — 판정에는 넣지 않고 한 줄로 알린다."""
+    if national_last is None:
+        return None
+    later = sorted({y for (y, _) in cnt if y > national_last})
+    if not later:
+        return None
+    y = later[-1]
+    return {"year": y, "steer": cnt.get((y, "거세"), 0), "cow": cnt.get((y, "암"), 0), "national_last": national_last}
+
+
 def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetime | None = None) -> dict:
     """gender 는 None(전체) | '거세' | '암'. year 는 None(전체 누적) 또는 도축연도."""
     nat_all, source = national_stats.get()
@@ -162,23 +220,21 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
     years = [int(r[0]) for r in conn.execute(
         "SELECT DISTINCT slaughter_year FROM shipment_records WHERE farm_id = ? AND slaughter_year IS NOT NULL ORDER BY slaughter_year DESC",
         (farm_id,)).fetchall()]
+    cnt = {(int(r[0]), r[1]): int(r[2]) for r in conn.execute(
+        "SELECT slaughter_year, gender, COUNT(*) FROM shipment_records WHERE farm_id = ? AND slaughter_year IS NOT NULL GROUP BY slaughter_year, gender",
+        (farm_id,)).fetchall()}
 
     # 전국 비교는 성별이 섞이면 의미가 없으므로 한 성별로만 한다.
-    # '전체'를 고르면 거세우로 비교하되, 거세우 출하가 없는 농가(그 연도)는 암소로 비교한다.
-    # 연도를 고르지 않은 '전체 누적'이어도 비교는 누적 평균이 아니라 가장 최근 연도(해당 성별 성적이 있는 해) 한 해로 한다.
-    cmp_year = year
-    if not cmp_year:
-        genders = (gender,) if gender else ("거세", "암")
-        cmp_year = conn.execute(
-            f"SELECT MAX(slaughter_year) FROM shipment_records WHERE farm_id = ? AND gender IN ({','.join('?' * len(genders))})",
-            (farm_id, *genders)).fetchone()[0]
-        cmp_year = int(cmp_year) if cmp_year is not None else None
-
-    cmp_gender = gender
-    if not cmp_gender:
-        sql = "SELECT COUNT(*) FROM shipment_records WHERE farm_id = ? AND gender = '거세'" + (" AND slaughter_year = ?" if cmp_year else "")
-        steer_cnt = conn.execute(sql, (farm_id, cmp_year) if cmp_year else (farm_id,)).fetchone()[0]
-        cmp_gender = "거세" if steer_cnt > 0 else "암"
+    # 연도를 고르면 그 해. '전체'를 고르면 그 해 거세가 있으면 거세, 없으면 암소.
+    # 연도를 고르지 않은 '전체 누적'은 pick_default(전국값이 있는 해 안에서 5두 이상인 가장 최근 해, 2027-01 토론 결정).
+    cmp_note, progress = None, None
+    if year:
+        cmp_year, cmp_gender = year, _naive(cnt, year, gender)
+    else:
+        cmp_year, cmp_gender, info = pick_default(cnt, gender, nat_all)
+        if cmp_year is not None:
+            cmp_note = default_note(cnt, gender, cmp_year, cmp_gender, info.get("national_last"))
+            progress = in_progress(cnt, info.get("national_last"))
 
     stats_year = " AND slaughter_year = ?" if cmp_year else ""
     stats = conn.execute(STATS_SELECT + f" WHERE farm_id = ?{stats_year} AND gender = ?",
@@ -198,7 +254,7 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
                for r in rec_rows]
 
     out = {"years": years, "cmp_gender": cmp_gender, "gender_forced": not gender, "cmp_year": cmp_year, "national_source": source,
-           "records": records, "total_count": int(stats["total_count"] or 0)}
+           "records": records, "total_count": int(stats["total_count"] or 0), "cmp_note": cmp_note, "in_progress": progress}
     if out["total_count"] == 0:
         out["has_data"] = False
         return out
@@ -243,11 +299,11 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
     unsure = {c["key"] for c in out["comparison"] if c["diagnosis"] in (FEW, SIMILAR)}     # 뚜렷하게 낮은 항목만 센다
     _flag_low_backfat(out["comparison"], {k: None if k in unsure else v for k, v in d.items()})
 
-    # 최근 3년(농가에 성적이 있는 해 기준) 추이 — 지표마다 농가 평균과 그 해 전국 평균
-    # 비교 성별이 출하된 해만 센다(예전에는 다른 성별만 나간 해가 끼어 그 해 칸이 비었다)
+    # 추이: 비교 해를 끝으로 한 최근 3개 출하 연도(비교 성별이 출하된 해만) — 지표마다 농가 평균과 그 해 전국 평균.
+    # 비교 해보다 뒤의 출하는 넣지 않는다(예전에는 2023 을 골라도 2024~2026 이 나왔다, 2027-01 토론 결정)
     recent = [int(r[0]) for r in conn.execute(
         """SELECT DISTINCT slaughter_year FROM shipment_records WHERE farm_id = ? AND gender = ? AND slaughter_year IS NOT NULL
-           ORDER BY slaughter_year DESC LIMIT 3""", (farm_id, cmp_gender)).fetchall()][::-1]
+           AND slaughter_year <= ? ORDER BY slaughter_year DESC LIMIT 3""", (farm_id, cmp_gender, cmp_year)).fetchall()][::-1]
     placeholders = ",".join(["?"] * len(recent)) or "NULL"
 
     # 암소 비교면 월령 구간별 평균(12-28: 36개월 미만 / 36~59개월 / 60개월 이상). rows 는 비교와 같은 해, recent 는 추이와 같은 최근 3년.
@@ -284,7 +340,8 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
 
     # 두당 추정 매출 차이(2026-12-28): 농가와 전국 모두 '평균 도체중 × 등급 비율로 섞은 kg당 단가'. 같은 단가표를 쓴다.
     # 예전에는 도체중 차이 × 21,000원이라 등급 차이가 빠졌다.
-    table, basis = loss_analysis.price_table(cy, gender=cmp_gender)
+    # 단가표: 연도를 고르지 않았거나 올해면 직전 12개월, 끝난 해를 고르면 그 해 연평균(2027-01 토론 결정)
+    table, basis = loss_analysis.price_table(year, gender=cmp_gender)
     farm_rev, nat_rev = report_data.revenue_pair([r["grade_quality"] for r in vals], s["carcass_weight"],
                                                  (nat.get("grade_quality") or {}).get(cy), n["carcass_weight"], table)
     ok = farm_rev is not None and nat_rev is not None
@@ -294,12 +351,13 @@ def build(conn, farm_id: int, year: int | None, gender: str | None, now: datetim
 
     # 등급 분포·개체 편차·한 장 요약 (2026-12). 실패해도 위 비교 화면은 그대로 보인다.
     try:
-        # 범위는 '최근 3년 추이'와 같은 해들(비교 성별). 전국 값은 그 해들의 평균 — insights.py 머리말 참고
+        # 범위: 연도를 고르면 그 해 한 해(앞장 비교표와 같은 소 — 2027-01 토론 결정), 전체 누적이면 추이와 같은 해들.
+        # 전국 값은 그 해들의 농가 두수 가중 평균 — insights.py 머리말 참고
         # '보완 필요'는 두꺼울 때도 붙으므로, 얇아서 붙은 것은 전국보다 낮은지로 가린다
         low_backfat = d["backfat"] is not None and d["backfat"] < 0 and any(c["key"] == "backfat" and c["diagnosis"] == FIX for c in out["comparison"])
-        out["insights"] = insights.build(conn, farm_id, cmp_gender, recent, nat, s, n,
+        out["insights"] = insights.build(conn, farm_id, cmp_gender, [year] if year else recent, nat, s, n,
                                          {k: v["farm"] for k, v in out["trend"]["series"].items()}, low_backfat=low_backfat,
-                                         judged={c["key"]: c["diagnosis"] for c in out["comparison"]})
+                                         judged={c["key"]: c["diagnosis"] for c in out["comparison"]}, single=bool(year))
     except Exception as e:                       # noqa: BLE001
         log.warning("추가 분석 실패 (%s)", type(e).__name__)
         out["insights"] = None

@@ -1,7 +1,7 @@
 // 출하성적 추가 분석 그리기 (2026-12) — 등급 분포 · 개체 편차 · 방문용 한 장 요약.
 // 화면(pages/shipment.js)과 인쇄 창(print_compare.js)이 같은 HTML 을 쓴다. 숫자·문장은 서버(insights.py)가 만든다.
 // 차트 모양은 인쇄 비교표 A안과 같다: 농가 남색, 전국 회색 점선, 꾸밈 없음. 좋고 나쁨은 색과 함께 ▲/▼ 글자로.
-import { esc } from "./api.js?v=975dd79305";
+import { esc } from "./api.js?v=db1da54517";
 
 const FARM = "#1e40af";
 const f1 = (v) => (v === null || v === undefined ? "-" : Number(v).toFixed(1));
@@ -53,9 +53,10 @@ export function gradesHtml(g, gName, natLabel) {
   if (!g || !g.n) return "";
   const max = Math.max(1, ...g.quality.map((q) => Math.max(q.rate, q.national ?? 0)));
   const bar = (rate, color) => `<i style="width:${(rate / max) * 100}%;background:${color}"></i>`;
+  const noNat = (q) => g.few || q.national === null || q.national === undefined;
   const rows = g.quality.map((q) => `<tr><td class="lab">${esc(q.grade)}</td>
-      <td class="bars">${bar(q.rate, FARM)}${q.national === null || q.national === undefined ? "" : bar(q.national, "#d1d5db")}</td>
-      <td class="num"><b>${f1(q.rate)}%</b> (${q.count}두) · ${q.national === null || q.national === undefined ? "-" : `${f1(q.national)}%`}</td></tr>`).join("");
+      <td class="bars">${bar(q.rate, FARM)}${noNat(q) ? "" : bar(q.national, "#d1d5db")}</td>
+      <td class="num"><b>${f1(q.rate)}%</b> (${q.count}두)${g.few ? "" : ` · ${noNat(q) ? "-" : `${f1(q.national)}%`}`}</td></tr>`).join("");
   const cmax = Math.max(1, ...g.cross.flat());
   const cell = (n) => { const a = n / cmax; return `<td style="background:rgba(30,64,175,${(a * 0.55).toFixed(2)});color:${a > 0.6 ? "#fff" : "#111827"}">${n || "·"}</td>`; };
   const yTotals = g.yield.map((y) => `<td><b>${y.count}</b></td>`).join("");
@@ -63,11 +64,14 @@ export function gradesHtml(g, gName, natLabel) {
       ${g.quality.map((q, i) => `<tr><th scope="row">${esc(q.grade)}</th>${g.cross[i].map(cell).join("")}<td><b>${q.count}</b></td></tr>`).join("")}
       <tr><th scope="row">계</th>${yTotals}<td><b>${g.n - g.other}</b></td></tr></tbody></table>`;
   const c = g.yield.find((y) => y.grade === "C");
-  const read = `1+ 이상은 <b>${f1(g.q1plus)}%</b>${g.nat_q1plus === null || g.nat_q1plus === undefined ? "" : `로 전국(${f1(g.nat_q1plus)}%)보다 ${g.q1plus >= g.nat_q1plus ? "높습니다" : "낮습니다"}`}. `
-    + `육량 C는 <b>${f1(c.rate)}%</b>${c.national === null || c.national === undefined ? "" : `(전국 ${f1(c.national)}%)`}입니다.`;
+  // 5두 미만이면 한 마리가 20%p 넘게 움직인다 — 두수만 보이고 전국보다 높다·낮다는 말하지 않는다(2027-01 토론 결정)
+  const read = g.few
+    ? `${g.n}두뿐이라 한 마리가 비율을 크게 바꿉니다. 전국과 견주지 않고 두수만 보여 드립니다.`
+    : `1+ 이상은 <b>${f1(g.q1plus)}%</b>${g.nat_q1plus === null || g.nat_q1plus === undefined ? "" : `로 전국(${f1(g.nat_q1plus)}%)보다 ${g.q1plus >= g.nat_q1plus ? "높습니다" : "낮습니다"}`}. `
+      + `육량 C는 <b>${f1(c.rate)}%</b>${c.national === null || c.national === undefined ? "" : `(전국 ${f1(c.national)}%)`}입니다.`;
   return `<div class="ins">
     <div class="cols"><div><h4>육질등급 비율 <small>(${esc(gName)} ${g.n}두 · ${esc(natLabel)})</small></h4>
-      <div class="legend"><span><i class="sw" style="background:${FARM}"></i>농가</span><span><i class="sw" style="background:#d1d5db"></i>전국</span></div>
+      <div class="legend"><span><i class="sw" style="background:${FARM}"></i>농가</span>${g.few ? "" : `<span><i class="sw" style="background:#d1d5db"></i>전국</span>`}</div>
       <table class="hbar">${rows}</table></div>
     <div><h4>육질 × 육량 교차표 <small>(두수, 진할수록 많음)</small></h4>${cross}</div></div>
     <p class="note">${read}${g.other ? ` 등외 ${g.other}두는 교차표에서 뺐습니다.` : ""}</p>

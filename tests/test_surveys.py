@@ -217,3 +217,73 @@ class SurveyApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LegacyFormTest(unittest.TestCase):
+    """옛 양식 조사표의 0·기본값 (2027-01 토론 결정 5E)."""
+
+    def test_old_zeros_open_blank_and_defaults_are_unchecked(self):
+        conn = memory_db()
+        d = sv.read(conn, 1, 10, TODAY)
+        self.assertIsNone(d["values"]["dewormingCount"])                  # 옛 0 → 빈칸
+        self.assertIsNone(d["values"]["mortalityRate"])
+        self.assertEqual(d["values"]["castrationAge"], 8)                  # 0 이 아닌 값은 그대로
+        self.assertIn("countSteer", d["legacy"]["zero"])
+        # 예전 앱 기본값과 같은 값은 '옛 기록(미확인)'. 기본값과 다른 값(겸업·미흡·여)은 실제로 고른 값으로 본다
+        for k in ("castrationMethod", "feedFrequency", "artificialRearing", "tmr"):
+            self.assertIn(k, d["legacy"]["unchecked"])
+        for k in ("farmType", "floorCondition", "bulkBin"):
+            self.assertNotIn(k, d["legacy"]["unchecked"])
+
+    def test_save_with_touched_list_becomes_new_form(self):
+        conn = memory_db()
+        values = sv.read(conn, 1, 10, TODAY)["values"]
+        values.update(dewormingCount=0, castrationMethod="무혈", consultingNotes="다시 확인")
+        values[sv.TOUCHED_KEY] = ["dewormingCount", "castrationMethod", "consultingNotes"]
+        sv.update(conn, 1, 10, values)
+        s = stored(conn, 10)
+        self.assertEqual(s[sv.FORM_KEY], sv.FORM_VERSION)
+        self.assertEqual(s["dewormingCount"], 0)                           # 다시 적은 0 은 정말 0
+        self.assertIsNone(s["mortalityRate"])                              # 손대지 않은 옛 0 은 미조사
+        self.assertIn("mortalityRate", s[sv.LEGACY_ZERO_KEY])              # 원래 0 이었다는 기록은 남는다
+        self.assertNotIn("castrationMethod", s[sv.LEGACY_UNCHECKED_KEY])   # '맞음'으로 확인한 칸
+        self.assertIn("feedFrequency", s[sv.LEGACY_UNCHECKED_KEY])         # 손대지 않은 옛 기본값
+        self.assertNotIn(sv.TOUCHED_KEY, s)
+        info = sv.interpret(s)
+        self.assertEqual(info["unknown"], set())
+        self.assertIn("feedFrequency", info["unchecked"])
+        # 다시 열어도 남은 미확인 칸은 그대로 보이고, 확인하면 목록에서 빠진다
+        d = sv.read(conn, 1, 10, TODAY)
+        self.assertIn("feedFrequency", d["legacy"]["unchecked"])
+        self.assertIn("mortalityRate", d["legacy"]["zero"])
+        values = d["values"]
+        values[sv.TOUCHED_KEY] = ["feedFrequency"]
+        sv.update(conn, 1, 10, values)
+        self.assertNotIn("feedFrequency", stored(conn, 10).get(sv.LEGACY_UNCHECKED_KEY, []))
+
+    def test_untouched_zero_that_arrives_stays_unsurveyed(self):
+        # 목록에 없는 옛 0 칸에 0 이 오면(예: 옛 임시본) '정말 0'으로 굳히지 않는다
+        conn = memory_db()
+        values = sv.read(conn, 1, 10, TODAY)["values"]
+        values.update(mortalityRate=0.0)
+        values[sv.TOUCHED_KEY] = ["consultingNotes"]
+        sv.update(conn, 1, 10, values)
+        self.assertIsNone(stored(conn, 10)["mortalityRate"])
+
+    def test_save_without_touched_list_keeps_the_old_form(self):
+        # 배포 전에 열어 둔 화면·예전 임시본(v:1)은 목록을 보내지 않는다 → 예전 양식 그대로, 옛 0 도 그대로
+        conn = memory_db()
+        values = copy.deepcopy(sv.form_values(STORED, TODAY))
+        values["consultingNotes"] = "옛 화면에서 고침"
+        sv.update(conn, 1, 10, values)
+        s = stored(conn, 10)
+        self.assertNotIn(sv.FORM_KEY, s)
+        self.assertEqual((s["mortalityRate"], s["countSteer"]), (0.0, 0))
+
+    def test_ai_and_csv_read_the_same_meaning(self):
+        from api.services import report_data
+        raw = dict(STORED)
+        p = report_data.survey_for_prompt({"survey_data": raw})
+        self.assertIn("최근 1년 폐사율(%)", p["조사하지_않은_항목"])
+        self.assertEqual(p["옛_기록_확인_안_됨"]["거세방법"], "무혈")
+        self.assertEqual(p["조사한_항목"]["축사바닥 상태"], "미흡")

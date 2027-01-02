@@ -1,7 +1,7 @@
 // 전국 1:1 비교표 인쇄·내려받기 — 화면에 이미 불러온 출하성적 응답(d)으로 A4 한 장짜리 독립 HTML 을 만든다.
 // 서버 호출 없이 브라우저에서 만들고, 새 탭에서 열어 인쇄하거나 HTML 파일로 내려받는다.
-import { esc, num } from "./api.js?v=975dd79305";
-import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=975dd79305";
+import { esc, num } from "./api.js?v=db1da54517";
+import { INSIGHTS_CSS, gradesHtml, spreadHtml, yieldCauseHtml } from "./insights_view.js?v=db1da54517";
 
 const CSS = `
 /* 큰 글씨 안내문 모양(2026-12-10 사용자가 안티그래비티 시안 4번을 고름): 어르신 농가가 읽기 쉽게 글자·선을 크고 굵게.
@@ -176,6 +176,18 @@ function chartsBlock(t) {
 
 const GN = { 거세: "거세우", 암: "암소" };
 
+// 비교 해·성별을 바꾼 까닭과 올해 진행 중 출하(2027-01 토론 결정) — 화면과 인쇄물이 같은 말을 쓴다
+export function basisNoteText(d) {
+  const lines = [];
+  if (d.cmp_note) lines.push(d.cmp_note);
+  const p = d.in_progress;
+  if (p) {
+    const parts = [p.steer ? `거세 ${p.steer}두` : "", p.cow ? `암소 ${p.cow}두` : ""].filter(Boolean).join("·");
+    lines.push(`${p.year}년 출하는 진행 중(${parts})입니다. 전국값이 ${p.national_last}년까지만 있어 ${p.year}년 전국값이 나오면 판정합니다. 지금 보려면 연도에서 ${p.year}년을 고르세요.`);
+  }
+  return lines;
+}
+
 /** d: /api/farms/{id}/shipments 응답, ctx: { gName, yearCaption } */
 export function compareSheetHtml(d, { gName, yearCaption }) {
   const f = d.farm;
@@ -184,10 +196,15 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   const today = new Date().toLocaleDateString("ko-KR");
   // 문서 순서: 1 전국 평균과 비교 · (암소면) 암소 월령별 성적 · 2 잘된 점 · 3 보완할 점 · 4 최근 3년 성적 · 5 연도별 변화(차트) · 6 등급 분포 · 7 육량등급 원인 · 8 개체별 편차
   const ins = d.insights;
-  const yrs = ins?.years || [];        // 등급 분포·개체 편차는 최근 3년(추이와 같은 해들), 전국 값은 그 해들의 평균
+  // 등급 분포·개체 편차: 전체 누적이면 추이와 같은 해들(전국은 농가 두수 가중), 연도를 고르면 그 해 한 해(2027-01)
+  const yrs = ins?.years || [];
   const span = yrs.length > 1 ? `${yrs[0]}~${yrs.at(-1)}년` : yrs.length ? `${yrs[0]}년` : "전체";
-  const natLabel = yrs.length > 1 ? `${yrs.length}년 평균` : `${yrs[0] ?? ""}년`;
+  const natLabel = yrs.length > 1 ? `${span} 두수 가중` : `${yrs[0] ?? ""}년`;
   const scope = ins ? `${span} 출하 ${esc(GN[ins.gender] || ins.gender)} ${num(ins.n)}두, 전국은 ${natLabel}` : "";
+  // 뒷장 쪽마다 어느 소 이야기인지 적는다 — 앞장과 기간이 같은지 농가가 바로 알게
+  const pageTag = ins ? `<p class="pg-tag">${esc(f.name)} · ${span} ${esc(GN[ins.gender] || ins.gender)} ${num(ins.n)}두</p>` : "";
+  const natThrough = d.national_source?.through?.[String(d.national_year)];
+  const notesTop = basisNoteText(d);
   let no = 0;
   const h2 = (title, sub = "") => `<h2>${++no}. ${title}${sub ? `<span class="sub">(${sub})</span>` : ""}</h2>`;
   const sum = ins?.summary;
@@ -196,18 +213,19 @@ export function compareSheetHtml(d, { gName, yearCaption }) {
   const grades = gradesHtml(ins?.grades, GN[ins?.gender] || "", `전국 ${natLabel}`);
   const spread = spreadHtml(ins?.spread);
   const yieldCause = yieldCauseHtml(ins?.yield_cause);
-  const trendYears = `${d.trend.years[0]}~${d.trend.years.at(-1)}년`;
+  const trendYears = d.trend.years.length > 1 ? `${d.trend.years[0]}~${d.trend.years.at(-1)}년` : `${d.trend.years[0]}년`;
   const body = [
-    `${h2("전국 평균과 성적 비교", `전국 ${esc(d.national_year)}년 평균${(d.national_source?.estimated?.[d.cmp_gender] || []).includes(d.national_year) ? " · 도체성적은 추정치" : ""}`)}${compareTable(d.comparison)}`,
+    notesTop.length ? `<div class="basis-note">${notesTop.map((t) => `<p>${esc(t)}</p>`).join("")}</div>` : "",
+    `${h2("전국 평균과 성적 비교", `${esc(d.cmp_year)}년 ${esc(GN[d.cmp_gender] || d.cmp_gender)} ${num(d.total_count)}두 · 전국 ${esc(d.national_year)}년${natThrough ? `(${natThrough}월까지)` : ""} 평균${(d.national_source?.estimated?.[d.cmp_gender] || []).includes(d.national_year) ? " · 도체성적은 추정치" : ""}`)}${compareTable(d.comparison)}`,
     d.cow_age?.rows?.length ? `${h2("암소 월령별 성적", "도축 월령 36개월 미만 · 36~59개월 · 60개월 이상")}${cowAgeTable(d.cow_age)}` : "",
     sum ? `${h2("잘된 점")}${sum.good.length ? notes(sum.good) : '<p class="notes">전국 평균보다 나은 항목이 없습니다.</p>'}` : "",
     sum ? `${h2("보완할 점")}${notes(sum.watch)}` : "",
-    `${h2(`최근 ${d.trend.years.length}년 성적`, `${trendYears}, 연도마다 그 해 전국 평균과 비교`)}${trendTable(d.trend)}`,
+    `${h2(`${trendYears} 성적`, "연도마다 그 해 전국 평균과 비교")}${trendTable(d.trend)}`,
     // 큰 글씨라 1쪽이 넘친다 — 차트는 새 쪽을 강제하지 않고 3년 표 뒤에 이어 흐르게 둔다(차트 하나는 쪽 사이에서 갈라지지 않음)
     ch.html ? `${h2("연도별 변화", trendYears)}${ch.html}` : "",
-    grades ? `<div class="page2">${h2("등급 분포", scope)}${grades}</div>` : "",
-    yieldCause ? `<div class="page2">${h2("육량등급 원인", scope)}${yieldCause}</div>` : "",
-    spread ? `<div class="page2">${h2("개체별 편차", yrs.length > 1 ? scope.replace(`전국은 ${natLabel}`, "전국은 연도별 선") : scope)}${spread}</div>` : "",
+    grades ? `<div class="page2">${pageTag}${h2("등급 분포", scope)}${grades}</div>` : "",
+    yieldCause ? `<div class="page2">${pageTag}${h2("육량등급 원인", scope)}${yieldCause}</div>` : "",
+    spread ? `<div class="page2">${pageTag}${h2("개체별 편차", yrs.length > 1 ? scope.replace(`전국은 ${natLabel}`, "전국은 연도별 선") : scope)}${spread}</div>` : "",
   ].join("\n");
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(f.name)} 한우 출하성적 비교표</title><style>${CSS}${INSIGHTS_CSS}${DOC_INS_CSS}</style></head><body>
@@ -223,6 +241,9 @@ ${body}
 
 // 문서용으로 추가 분석 표를 본문 표와 같은 모양(회색 머리글·진한 선)으로 맞춘다
 const DOC_INS_CSS = `
+.pg-tag { margin: 0 0 4px; text-align: right; font-size: calc(var(--fs, 16px) - 4px); color: #444; }
+.basis-note { margin: 10px 0 0; padding: 8px 10px; border: 1px solid #999; font-size: calc(var(--fs, 16px) - 2px); }
+.basis-note p { margin: 2px 0; }
 .ins { font-size: calc(var(--fs, 16px) - 3px); }
 .ins th, .ins td { border-color: #333; }
 .ins thead th { background: #e6e6e6 !important; color: #111; }

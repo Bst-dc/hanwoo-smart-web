@@ -28,7 +28,7 @@ def build(visit: dict | None, comparison: list[dict]) -> dict | None:
     if not isinstance(raw, dict) or not raw:
         return {"visit": None, "items": []}
     skip = surveys.not_applicable(raw)
-    old = surveys.FORM_KEY not in raw
+    info = surveys.interpret(raw)
     items = []
     for c in bad:
         known, missing = [], []
@@ -37,9 +37,9 @@ def build(visit: dict | None, comparison: list[dict]) -> dict | None:
                 continue
             v = raw.get(k)
             label = report_data.SURVEY_FIELD_LABELS[k]
-            if v in (None, "") or (old and k in report_data.OLD_ZERO_UNKNOWN and v == 0):
+            if v in (None, "") or k in info["unknown"]:
                 missing.append(label)
             else:
-                known.append({"label": label, "value": str(v)})
+                known.append({"label": label, "value": str(v) + (" (옛 기록·미확인)" if k in info["unchecked"] else "")})
         items.append({"item": c["item"], "diagnosis": c["diagnosis"], "known": known, "missing": missing})
     return {"visit": {"number": visit["visit_number"], "date": visit["visit_date"]}, "items": items}

@@ -197,8 +197,9 @@ def age_bands(rows, prices, gender, min_n=MIN_N) -> dict:
 
 
 def price_table(year, prices=None, gender="거세"):
-    """성별에 맞는 경락단가표와 근거 문구. prices 를 주면 그 값으로 덮는다(시험용)."""
-    table, basis = auction.year_table(year, gender)
+    """성별에 맞는 경락단가표와 근거 문구. year 가 없거나 올해면 직전 12개월 표, 끝난 해면 그 해 연평균(auction.table_for).
+    prices 를 주면 그 값으로 덮는다(시험용)."""
+    table, basis = auction.table_for(year, gender)
     return {**table, **(prices or {})}, basis
 
 
@@ -217,8 +218,8 @@ def build(conn, farm_id, gender, year=None, prices=None, years=None, table=None)
     rows = [{k: r[k] for k in FIELDS} for r in cur.fetchall()]       # 행은 이름으로 읽는다 (DB 어댑터 행 클래스 공통)
     if not rows:
         return {"has_data": False}
-    price_year = year or max((int(r["slaughter_year"]) for r in rows if r["slaughter_year"] is not None), default=None)
-    table, basis = table or price_table(price_year, prices, gender)
+    # 단가표는 한 해를 골랐으면 그 해, 아니면 직전 12개월 한 표(지난 소도 같은 표 — 성적 차이만 보이게, 2027-01 토론 결정)
+    table, basis = table or price_table(year, prices, gender)
     return {"has_data": True, "gender": gender, "year": year, "years": span, "price_basis": basis,
             "quality": quality_loss(rows, table), "fat": fat_excess(rows), "age": age_bands(rows, table, gender)}
 

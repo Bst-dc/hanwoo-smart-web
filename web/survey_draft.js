@@ -5,10 +5,12 @@ export const PREFIX = "survey-draft:";
 
 export const draftKey = (farmId, visitId) => `${PREFIX}${farmId}:${visitId ?? "new"}`;
 
-export function writeDraft(storage, farmId, visitId, values, now = Date.now()) {
+// touched: 손댄 칸 목록(배열) 또는 null(모름 — 예전 임시본을 되살린 경우). v:2 부터 함께 남긴다(2027-01, 옛 조사표 0 값 처리).
+export function writeDraft(storage, farmId, visitId, values, now = Date.now(), touched = null) {
   if (!storage || !values) return false;
   try {
-    storage.setItem(draftKey(farmId, visitId), JSON.stringify({ v: 1, at: now, farmId, visitId: visitId ?? null, values }));
+    storage.setItem(draftKey(farmId, visitId), JSON.stringify({ v: 2, at: now, farmId, visitId: visitId ?? null, values,
+      touched: Array.isArray(touched) ? touched : null }));
     return true;
   } catch { return false; }                         // 저장소가 가득 찼거나 막힘 — 화면은 그대로 동작한다
 }
@@ -17,7 +19,8 @@ export function readDraft(storage, farmId, visitId) {
   if (!storage) return null;
   try {
     const d = JSON.parse(storage.getItem(draftKey(farmId, visitId)) || "null");
-    return d && typeof d.values === "object" && d.values ? d : null;
+    if (!(d && typeof d.values === "object" && d.values)) return null;
+    return { ...d, touched: d.v >= 2 && Array.isArray(d.touched) ? d.touched : null };    // 예전 임시본(v:1)은 손댄 칸을 모른다
   } catch { return null; }                          // 깨진 값은 없는 것으로 본다
 }
 

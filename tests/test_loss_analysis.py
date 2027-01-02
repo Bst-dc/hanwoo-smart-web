@@ -187,3 +187,38 @@ class FieldReviewTest(unittest.TestCase):
         farm, nat = rd.revenue_pair(["1+", "D"], 450, {"1+": 50.0, "1": 40.0}, 450, table)
         self.assertEqual(farm, 450 * 22000)
         self.assertAlmostEqual(nat, 450 * (22000 * 50 + 20000 * 40) / 90)
+
+
+class RollingTableTest(unittest.TestCase):
+    """단가표 = 직전에 끝난 12개월 두수 가중평균 (2027-01 토론 결정 2D). 파일 값만 쓴다(축평원 키 없음)."""
+
+    def test_twelve_months_weighted_by_heads(self):
+        from datetime import date
+        from api.services import auction
+        __import__("os").environ.pop("EKAPE_API_KEY", None)
+        table, basis = auction.rolling_table("암", date(2026, 7, 15))          # 2025-07 ~ 2026-06
+        months = auction._months_back("2026-06", 12)
+        self.assertEqual((months[0], months[-1]), ("2025-07", "2026-06"))
+        s = n = 0
+        for p in months:
+            v = auction._file()["periods"][p]["암"]["1+"]
+            s, n = s + v[2] * v[3], n + v[3]
+        self.assertEqual(table["1+"], round(s / n))
+        self.assertIn("최근 12개월(2025-07~2026-06)", basis)
+
+    def test_thin_grade_widens_to_24_months(self):
+        from datetime import date
+        from api.services import auction
+        table, basis = auction.rolling_table("거세", date(2026, 7, 15))
+        data = auction._file()["periods"]
+        heads12 = sum(data[p]["거세"]["등외"][1] for p in auction._months_back("2026-06", 12) if "등외" in data[p]["거세"])
+        if heads12 < auction.ROLL_MIN_HEADS:
+            self.assertIn("등외", basis)
+        self.assertIn("등외", table)
+
+    def test_chosen_past_year_uses_that_years_average(self):
+        from datetime import date
+        from api.services import auction
+        self.assertEqual(auction.table_for(2024, "거세", date(2026, 7, 15)), auction.year_table(2024, "거세"))
+        self.assertEqual(auction.table_for(2026, "거세", date(2026, 7, 15)), auction.rolling_table("거세", date(2026, 7, 15)))
+        self.assertEqual(auction.table_for(None, "거세", date(2026, 7, 15)), auction.rolling_table("거세", date(2026, 7, 15)))

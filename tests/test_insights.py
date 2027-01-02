@@ -74,9 +74,20 @@ class SpreadTest(unittest.TestCase):
         self.assertEqual([b["animal_no"] for b in sp["bms_bottom"]], ["t2", "t1"])   # BMS 4 두 마리 중 가벼운 t2 먼저
 
     def test_bms_bottom_comes_before_weight_in_summary(self):
-        s = insights.summary({}, {}, {"has_data": True, "lift": 17.0, "bottom_n": 1, "bms_lift": 0.7, "bms_bottom_n": 1}, None, span="최근 3년 ")
-        self.assertEqual(s["watch"], ["최근 3년 근내지방도 하위 1두가 농가 평균을 0.7 끌어내립니다.",
-                                      "최근 3년 도체중 하위 1두가 농가 평균을 17.0 kg 끌어내립니다."])
+        s = insights.summary({}, {}, {"has_data": True, "lift": 17.0, "bottom_n": 2, "bms_lift": 0.7, "bms_bottom_n": 2}, None, span="2024~2026년 ")
+        self.assertEqual(s["watch"], ["2024~2026년 근내지방도 하위 2두가 농가 평균을 0.7 끌어내립니다.",
+                                      "2024~2026년 도체중 하위 2두가 농가 평균을 17.0 kg 끌어내립니다."])
+
+    def test_bottom_of_one_head_is_not_a_sentence(self):
+        # 8두 미만이면 하위 20% 가 1두뿐 — 소 한 마리 이야기라 요약에 쓰지 않는다(2027-01 토론 결정)
+        s = insights.summary({}, {}, {"has_data": True, "lift": 17.0, "bottom_n": 1, "bms_lift": 0.7, "bms_bottom_n": 1}, None, span="2023년 ")
+        self.assertFalse(any("하위" in w for w in s["watch"]))
+
+    def test_few_heads_in_a_chosen_year_points_to_the_trend(self):
+        s = insights.summary({}, {}, {"has_data": False}, None, judged={"bms": "두수 적음"}, single=True)
+        self.assertIn("그 앞 해 성적", s["watch"][0])
+        s = insights.summary({}, {}, {"has_data": False}, None, judged={"bms": "두수 적음"})
+        self.assertIn("최근 3년 성적", s["watch"][0])
 
     def test_too_few_heads(self):
         sp = insights.spread(insights._rows(_conn(COWS[:4]), 1, "암", [2025]), 377.3, 4.7)
@@ -197,13 +208,13 @@ class SummaryTest(unittest.TestCase):
     NAT = {"carcass_weight": 377.3, "bms": 4.7, "ribeye": 88.8, "backfat": 12.9, "q1plus": 36.9, "c_grade": 19.2, "month_age": 53.2}
 
     def test_sentences_ordered_by_relative_gap(self):
-        s = insights.summary(self.VALUES, self.NAT, {"has_data": True, "lift": 17.0, "bottom_n": 1}, {"bms": [5.1, 5.6, 5.8]})
+        s = insights.summary(self.VALUES, self.NAT, {"has_data": True, "lift": 17.0, "bottom_n": 2}, {"bms": [5.1, 5.6, 5.8]})
         # 비율 격차: q1plus 35.5% > bms 23.4% > c_grade 13.0% > ...
         self.assertEqual(s["good"][:3], ["1+ 이상 출현율이 전국보다 13.1%p 높습니다.",
                                          "근내지방도가 전국보다 1.1 높습니다.",
                                          "육량 C등급 비율이 전국보다 2.5%p 낮습니다."])
         self.assertIn("근내지방도가 3년 연속 올랐습니다 (5.1 → 5.8).", s["good"])
-        self.assertEqual(s["watch"], ["출하월령이 전국보다 6.8 개월 늦습니다.", "도체중 하위 1두가 농가 평균을 17.0 kg 끌어내립니다."])
+        self.assertEqual(s["watch"], ["출하월령이 전국보다 6.8 개월 늦습니다.", "도체중 하위 2두가 농가 평균을 17.0 kg 끌어내립니다."])
         k = {x["key"]: x for x in s["kpis"]}
         self.assertEqual([x["key"] for x in s["kpis"]], ["bms", "carcass_weight", "q1plus", "month_age"])
         self.assertEqual((k["month_age"]["diff"], k["month_age"]["good"]), (6.8, False))
@@ -261,15 +272,15 @@ class AttachedToShipmentsTest(unittest.TestCase):
         self.assertEqual(len(ins["summary"]["kpis"]), 4)
 
     def test_uses_recent_three_years_and_national_mean(self):
-        # 2024 소 1두를 더하면 최근 3년(2024·2025) 7두로 본다. 전국 값은 두 해의 평균.
+        # 2024 소 1두를 더하면 최근 3년(2024·2025) 7두로 본다. 전국 값은 두 해를 농가 두수(1·6두)로 가중한 평균(2027-01).
         conn = _conn()
         conn.execute("""INSERT INTO shipment_records (farm_id, animal_no, gender, slaughter_date, slaughter_year, carcass_weight, bms,
             grade_quality, grade_yield) VALUES (1, 'old', '암', '2024-05-01', 2024, 250, 2, '2', 'C')""")
         ins = shipments.build(conn, 1, None, "암")["insights"]
         self.assertEqual((ins["years"], ins["n"], ins["grades"]["quality"][3]["count"]), ([2024, 2025], 7, 1))
-        # 암소 전국 1+이상: 2024 35.4, 2025 36.9 → 36.15 → 36.1 (반올림은 파이썬 round) / 도체중 371.0·377.3(연보) → 374.1
-        self.assertEqual(ins["grades"]["nat_q1plus"], round((35.4 + 36.9) / 2, 1))
-        self.assertEqual(ins["spread"]["weight"]["national"], round((371.0 + 377.3) / 2, 1))      # 전국 암소 도체중 2024·2025 (통계연보)
+        # 암소 전국 1+이상: 2024 35.4(1두), 2025 36.9(6두) / 도체중 371.0·377.3(연보)
+        self.assertEqual(ins["grades"]["nat_q1plus"], round((35.4 + 36.9 * 6) / 7, 1))
+        self.assertEqual(ins["spread"]["weight"]["national"], round((371.0 + 377.3 * 6) / 7, 1))   # 전국 암소 도체중 2024·2025 (통계연보)
         by = {b["year"]: b for b in ins["grades"]["by_year"]}
         self.assertEqual((by[2024]["n"], by[2024]["quality"][3]["rate"], by[2024]["nat_q1plus"]), (1, 100.0, 35.4))
         self.assertEqual(ins["spread"]["bottom"][0]["year"], 2024)
@@ -279,11 +290,16 @@ class AttachedToShipmentsTest(unittest.TestCase):
         self.assertEqual((by[2024]["n"], by[2024]["weight"]["avg"], by[2024]["weight"]["national"]), (1, 250.0, 371.0))
         self.assertEqual(by[2025]["weight"]["national"], 377.3)
         self.assertEqual(by[2024]["bms"]["national"], 4.6)
-        self.assertIn("최근 2년 도체중 하위", " ".join(ins["summary"]["watch"]))
+        self.assertEqual(ins["span"], "2024~2025년")                     # '최근' 대신 연도를 그대로 적는다
+        self.assertNotIn("하위 1두", " ".join(ins["summary"]["watch"]))   # 7두면 하위 20% 가 1두 — 문장으로 쓰지 않는다
 
     def test_nat_mean_skips_missing_years(self):
         self.assertEqual(insights.nat_mean({2024: {"C": 19.6}, 2026: {}}, [2024, 2025, 2026], "C"), 19.6)
         self.assertIsNone(insights.nat_mean({}, [2024], "C"))
+
+    def test_nat_mean_weighted_by_farm_heads(self):
+        self.assertEqual(insights.nat_mean({2024: 10.0, 2025: 20.0}, [2024, 2025], weights={2024: 1, 2025: 3}), 17.5)
+        self.assertEqual(insights.nat_mean({2024: 10.0, 2025: 20.0}, [2024, 2025], weights={2024: 0, 2025: 3}), 20.0)
 
 if __name__ == "__main__":
     unittest.main()

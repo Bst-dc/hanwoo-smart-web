@@ -66,6 +66,150 @@ def _nat_weighted(nat_g: dict, key: str, heads_by_year: dict[int, int]):
     return round(sum(v * n for v, n in pairs) / total, 1) if total else None
 
 
+# 컨설팅 전·후 비교 (2027-01 토론 결정 3C):
+# - '후'는 첫 방문 12개월 뒤 출하부터 센다. 그 전에 나간 소는 컨설팅 전에 키운 소다(비육 기간 — 판단값).
+# - '전'은 첫 방문 직전 12개월. 시작을 고정해야 옛 출하 자료가 더 들어와도 같은 농가 값이 바뀌지 않는다.
+# - 농가마다 전·후 각 5두 이상인 농가만 넣고, 그런 농가가 5곳·후 30두를 채우기 전에는 '판단할 출하 아직 없음'.
+# - 변화는 농가마다 '전국 대비 차이'의 전·후 변화로 낸다: 등급·BMS·도체중은 같은 해 전국값, 단가는 같은 달 전국 같은 성별
+#   전 등급 평균. 시세·전국 흐름이 오른 만큼을 효과로 세지 않는다. 방문 안 한 농가와는 견주지 않는다(평균 회귀로 가짜 격차).
+# - 농가별 변화를 '후' 두수로 가중해 합친다(두수 비중이 바뀌어 합계의 방향이 뒤집히는 일을 막는다).
+LAG_MONTHS = 12
+BEFORE_MONTHS = 12
+MIN_FARM_HEADS = 5
+EFFECT_KEYS = (("q1plus", "1+ 이상 출현율", "%p", "up"), ("bms", "근내지방도 (BMS)", "점", "up"),
+               ("carcass_weight", "평균 도체중", "kg", "up"))
+
+
+def _shift(d: str, months: int) -> str:
+    """'YYYY-MM-DD' 를 months 개월 옮긴 날짜 글자 (말일은 그대로 두어도 글자 비교에는 문제없다)."""
+    t = int(d[:4]) * 12 + int(d[5:7]) - 1 + months
+    return f"{t // 12}-{t % 12 + 1:02d}-{d[8:10] or '01'}"
+
+
+def _years(rows: list[dict]) -> dict[int, int]:
+    out = defaultdict(int)
+    for r in rows:
+        if r["slaughter_year"]:
+            out[int(r["slaughter_year"])] += 1
+    return out
+
+
+def _market_diffs(rows: list[dict], gender: str) -> tuple[list[float], list[float], list[float]]:
+    """단가가 있는 소마다 (받은 단가, 같은 달 전국 같은 성별 전 등급 평균, 차이). 전국 값이 없는 달의 소는 뺀다."""
+    from . import auction
+    got, market, diff = [], [], []
+    for r in rows:
+        p = r["price_per_kg"]
+        if p is None or float(p) <= 0 or not r["slaughter_date"]:
+            continue
+        m = auction.month_price(str(r["slaughter_date"])[:7], gender, "평균")
+        if m is None:
+            continue
+        got.append(float(p)), market.append(float(m)), diff.append(float(p) - float(m))
+    return got, market, diff
+
+
+def _mean(v):
+    return sum(v) / len(v) if v else None
+
+
+def _var(v):
+    m = _mean(v)
+    return sum((x - m) ** 2 for x in v) / (len(v) - 1) if len(v) > 1 else 0.0
+
+
+def effect(visits_by_farm: dict, all_shipments: list[dict], farm_map: dict, nat_g: dict, gender: str) -> tuple[dict, dict]:
+    """(전·후 개선 효과, 소득 효과). 위 머리말의 규칙."""
+    ship_by_farm = defaultdict(list)
+    for r in all_shipments:
+        if r["slaughter_date"]:
+            ship_by_farm[r["farm_id"]].append(r)
+    status = {"visited_farms": 0, "farms_with_after": 0, "after_heads": 0, "waiting_heads": 0, "eligible_farms": 0,
+              "eligible_after_heads": 0, "priced_farms": 0, "priced_after_heads": 0}
+    farms, priced, bef_all, aft_all = [], [], [], []
+    for fid, vs in visits_by_farm.items():
+        dates = sorted(str(v["visit_date"]) for v in vs if v.get("visit_date"))
+        if not dates:
+            continue
+        status["visited_farms"] += 1
+        first = dates[0]
+        rows = ship_by_farm.get(fid, [])
+        bef = [r for r in rows if _shift(first, -BEFORE_MONTHS) <= str(r["slaughter_date"]) < first]
+        aft = [r for r in rows if str(r["slaughter_date"]) >= _shift(first, LAG_MONTHS)]
+        status["waiting_heads"] += sum(1 for r in rows if first <= str(r["slaughter_date"]) < _shift(first, LAG_MONTHS))
+        if aft:
+            status["farms_with_after"] += 1
+            status["after_heads"] += len(aft)
+        if len(bef) < MIN_FARM_HEADS or len(aft) < MIN_FARM_HEADS:
+            continue
+        status["eligible_farms"] += 1
+        status["eligible_after_heads"] += len(aft)
+        bef_all.extend(bef)
+        aft_all.extend(aft)
+        bs, as_ = _summarize_shipments(bef), _summarize_shipments(aft)
+        item = {"farm_id": fid, "farm_name": farm_map[fid]["farm_name"], "region": farm_map[fid]["region"] or "",
+                "first_visit_date": first, "visit_count": len(vs), "before_heads": len(bef), "after_heads": len(aft)}
+        for key, *_ in EFFECT_KEYS:
+            nb, na = _nat_weighted(nat_g, key, _years(bef)), _nat_weighted(nat_g, key, _years(aft))
+            raw = _diff(as_[key], bs[key])
+            nat = _diff(na, nb)
+            item.update({f"before_{key}": bs[key], f"after_{key}": as_[key], f"raw_{key}": raw, f"nat_{key}": nat,
+                         f"adj_{key}": _diff(raw, nat) if raw is not None and nat is not None else None})
+        g_b, m_b, d_b = _market_diffs(bef, gender)
+        g_a, m_a, d_a = _market_diffs(aft, gender)
+        if len(d_b) >= MIN_FARM_HEADS and len(d_a) >= MIN_FARM_HEADS:
+            w = _mean([float(r["carcass_weight"]) for r in aft if r["carcass_weight"] is not None]) or 0.0
+            farm_part = _mean(d_a) - _mean(d_b)
+            raw = _mean(g_a) - _mean(g_b)
+            item.update(price_raw=round(raw), price_market=round(raw - farm_part), price_farm=round(farm_part))
+            priced.append({"heads": len(d_a), "weight": w, "raw": raw, "farm": farm_part, "market": raw - farm_part,
+                           "var": _var(d_a) / len(d_a) + _var(d_b) / len(d_b)})
+            status["priced_farms"] += 1
+            status["priced_after_heads"] += len(d_a)
+        farms.append(item)
+
+    ready = status["eligible_farms"] >= MIN_COMPARE_FARMS and status["eligible_after_heads"] >= MIN_AFTER_HEADS
+    money_ready = status["priced_farms"] >= MIN_COMPARE_FARMS and status["priced_after_heads"] >= MIN_AFTER_HEADS
+    metrics = []
+    if ready:
+        for key, label, unit, better in EFFECT_KEYS:
+            pairs = [(f[f"adj_{key}"], f["after_heads"]) for f in farms if f[f"adj_{key}"] is not None]
+            tot = sum(n for _, n in pairs)
+            raw = [(f[f"raw_{key}"], f["after_heads"]) for f in farms if f[f"raw_{key}"] is not None]
+            rtot = sum(n for _, n in raw)
+            adj = round(sum(v * n for v, n in pairs) / tot, 1) if tot else None
+            rv = round(sum(v * n for v, n in raw) / rtot, 1) if rtot else None
+            metrics.append({"key": key, "label": label, "unit": unit, "better": better, "raw": rv,
+                            "national": _diff(rv, adj) if rv is not None and adj is not None else None, "adjusted": adj})
+    improved = sum(1 for f in farms if (f["adj_q1plus"] or 0) > 0) if ready else None
+    farms.sort(key=lambda f: f["adj_q1plus"] if f["adj_q1plus"] is not None else -999, reverse=True)
+    before_after = {
+        "rule": {"lag_months": LAG_MONTHS, "before_months": BEFORE_MONTHS, "min_farm_heads": MIN_FARM_HEADS,
+                 "min_farms": MIN_COMPARE_FARMS, "min_after_heads": MIN_AFTER_HEADS},
+        "status": status, "ready": ready,
+        "comparable_farms": status["eligible_farms"],
+        "improved_farms": improved,
+        "improved_rate": _pct(improved, len(farms)) if ready else None,
+        "small_sample": not ready,
+        "metrics": metrics,
+        "before": _summarize_shipments(bef_all), "after": _summarize_shipments(aft_all),
+        "top_farms": farms[:5] if ready else [],
+    }
+    money = {"money_ready": money_ready, "priced_farms": status["priced_farms"], "priced_after_heads": status["priced_after_heads"],
+             "per_kg_raw": None, "per_kg_market": None, "per_kg_farm": None, "per_kg_noise": None, "uncertain": None,
+             "estimated_total_gain": None, "gain_market": None, "gain_raw": None}
+    if money_ready:
+        heads = sum(p["heads"] for p in priced)
+        avg = lambda k: sum(p[k] * p["heads"] for p in priced) / heads          # noqa: E731
+        noise = 2 * (sum(p["var"] * p["heads"] ** 2 for p in priced) ** 0.5) / heads
+        money.update(per_kg_raw=round(avg("raw")), per_kg_market=round(avg("market")), per_kg_farm=round(avg("farm")),
+                     per_kg_noise=round(noise), uncertain=abs(avg("farm")) < noise,
+                     estimated_total_gain=round(sum(p["farm"] * p["heads"] * p["weight"] for p in priced)),
+                     gain_market=round(sum(p["market"] * p["heads"] * p["weight"] for p in priced)),
+                     gain_raw=round(sum(p["raw"] * p["heads"] * p["weight"] for p in priced)))
+    return before_after, money
+
+
 def _summarize_shipments(rows: list[dict]) -> dict:
     n = len(rows)
     if not n:
@@ -247,110 +391,14 @@ def build(conn, member: str = "전체", year: str = "전체", gender: str = "거
         "yearly": yearly,
     }
 
-    # 4. 컨설팅 전·후 개선 효과 (농가별 최초 방문일 기준, 전체 출하성적 대상)
-    ship_by_farm = defaultdict(list)
-    for r in all_shipments:
-        if r["slaughter_date"]:
-            ship_by_farm[r["farm_id"]].append(r)
-
-    before_all = []
-    after_all = []
-    farm_comparisons = []
-    for fid, vs in visits_by_farm.items():
-        dates = sorted(str(v["visit_date"]) for v in vs if v.get("visit_date"))
-        if not dates:
-            continue
-        first_date = dates[0]
-        f_ships = ship_by_farm.get(fid, [])
-        bef = [r for r in f_ships if str(r["slaughter_date"]) < first_date]
-        aft = [r for r in f_ships if str(r["slaughter_date"]) >= first_date]
-        if not bef or not aft:
-            continue
-        before_all.extend(bef)
-        after_all.extend(aft)
-        bs = _summarize_shipments(bef)
-        as_ = _summarize_shipments(aft)
-        dq = _diff(as_["q1plus"], bs["q1plus"])
-        dw = _diff(as_["carcass_weight"], bs["carcass_weight"])
-        dp = _diff(as_["price_per_kg"], bs["price_per_kg"], 0)
-        dt = _diff(as_["total_price"], bs["total_price"], 0)
-        improved = (dq is not None and dq > 0) or (dq == 0 and dp is not None and dp > 0)
-        farm_comparisons.append({
-            "farm_id": fid,
-            "farm_name": farm_map[fid]["farm_name"],
-            "region": farm_map[fid]["region"] or "",
-            "first_visit_date": first_date,
-            "visit_count": len(vs),
-            "before_heads": bs["heads"],
-            "after_heads": as_["heads"],
-            "before_q1plus": bs["q1plus"],
-            "after_q1plus": as_["q1plus"],
-            "delta_q1plus": dq,
-            "before_weight": bs["carcass_weight"],
-            "after_weight": as_["carcass_weight"],
-            "delta_weight": dw,
-            "before_bms": bs["bms"],
-            "after_bms": as_["bms"],
-            "before_age": bs["month_age"],
-            "after_age": as_["month_age"],
-            "before_price": bs["price_per_kg"],
-            "after_price": as_["price_per_kg"],
-            "delta_price": dp,
-            "before_total": bs["total_price"],
-            "after_total": as_["total_price"],
-            "delta_total": dt,
-            "improved": improved,
-        })
-
-    bef_sum = _summarize_shipments(before_all)
-    aft_sum = _summarize_shipments(after_all)
-    improved_cnt = sum(1 for c in farm_comparisons if c["improved"])
-    farm_comparisons.sort(
-        key=lambda c: (
-            c["delta_q1plus"] if c["delta_q1plus"] is not None else -999,
-            c["delta_weight"] if c["delta_weight"] is not None else -999,
-        ),
-        reverse=True,
-    )
-
-    ba_keys = ("q1plus", "q1pp", "carcass_weight", "bms", "month_age", "price_per_kg", "total_price")
-    ba_delta = {
-        k: _diff(aft_sum[k], bef_sum[k], 0 if k in ("price_per_kg", "total_price") else 1)
-        for k in ba_keys
-    }
-
-    before_after = {
-        "comparable_farms": len(farm_comparisons),
-        "improved_farms": improved_cnt,
-        "improved_rate": _pct(improved_cnt, len(farm_comparisons)),
-        "small_sample": len(farm_comparisons) < MIN_COMPARE_FARMS or aft_sum["heads"] < MIN_AFTER_HEADS,
-        "before": bef_sum,
-        "after": aft_sum,
-        "delta": ba_delta,
-        "top_farms": farm_comparisons[:5],
-    }
-
-    # 5. 농가 수익성 · 경제적 파급효과
-    delta_total_head = ba_delta["total_price"]
-    est_total_gain = (
-        round(delta_total_head * aft_sum["priced_heads"])
-        if delta_total_head is not None and aft_sum["priced_heads"]
-        else None
-    )
+    # 4·5. 컨설팅 전·후 개선 효과와 소득 효과 (2027-01 토론 결정 — effect() 머리말 참고)
+    before_after, effect_money = effect(visits_by_farm, all_shipments, farm_map, nat_g, gender)
     economics = {
         "priced_heads": perf_sum["priced_heads"],
         "min_priced_heads": MIN_PRICED_HEADS,
-        "before_priced_heads": bef_sum["priced_heads"],
         "avg_price_per_kg": perf_sum["price_per_kg"],
         "avg_total_price": perf_sum["total_price"],
-        "before_avg_price_per_kg": bef_sum["price_per_kg"],
-        "after_avg_price_per_kg": aft_sum["price_per_kg"],
-        "delta_price_per_kg": ba_delta["price_per_kg"],
-        "before_avg_total_price": bef_sum["total_price"],
-        "after_avg_total_price": aft_sum["total_price"],
-        "delta_total_price_per_head": delta_total_head,
-        "after_priced_heads": aft_sum["priced_heads"],
-        "estimated_total_gain": est_total_gain,
+        **effect_money,
     }
 
     return {

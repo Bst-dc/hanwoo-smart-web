@@ -34,9 +34,8 @@ EXTRA_LABELS = {
     "footBath": "발판 소독", "vehicleDisinfect": "차량 소독", "accessControl": "출입 통제", "quarantineDays": "입식 격리(일)",
     "abortionRate": "유산율(%)", "bulkBinQty": "벌크빈 수", "autoFeederLines": "자동급이 라인 수",
 }
-# 예전 양식(_form 표시 없음)은 안 적어도 0 이 저장됐다. 이 칸들의 0 은 사실로 보내지 않는다.
-OLD_ZERO_UNKNOWN = {"castrationAge", "dewormingCount", "feedFrequency", "countCow", "countSteer", "countGrowing", "countCalf",
-                    "countOptimal", "calvingInterval", "mortalityRate", "weaningAge"}
+# 예전 양식의 0·기본값 해석은 surveys.interpret 한 곳에 있다(2027-01). 예전 이름을 쓰던 곳을 위해 남겨 둔다.
+OLD_ZERO_UNKNOWN = surveys.OLD_ZERO_UNKNOWN
 
 SURVEY_FIELD_LABELS = {
     "investigator": "조사자 성명", "visitDate": "조사일자",
@@ -161,7 +160,7 @@ def profit_estimate(conn, farm_id, gender, stats, prices=None) -> dict:
     n = len(df)
     farm_w = _r1(df["carcass_weight"].mean()) if df["carcass_weight"].notna().any() else None
     nat_w = nat["도체중"][year]
-    table, basis = loss_analysis.price_table(year, prices, gender)
+    table, basis = loss_analysis.price_table(None, prices, gender)          # 화면 기본값과 같은 직전 12개월 표
     grades = [None if pd.isna(g) else g for g in df["grade_quality"]]
     farm_rev, nat_rev = revenue_pair(grades, farm_w, nat.get("grade_quality", {}).get(year), nat_w, table)
     out = {"계산_방식": "농가와 전국 모두 평균 도체중 × 등급 비율로 섞은 kg당 단가로 추정(실제 정산액이 아님)", "가격_기준": basis,
@@ -180,6 +179,19 @@ def profit_estimate(conn, farm_id, gender, stats, prices=None) -> dict:
     return out
 
 
+def loss_years(conn, farm_id, gender, stats) -> list[int] | None:
+    """놓친 돈에 넣을 해 — 출하성적 화면 기본값과 같게, 기본 비교 해(shipments.pick_default)를 끝으로 한 최근 3개 출하 연도.
+    (예전에는 '올해를 끝으로 4년'이라 전국값이 없는 올해 며칠치 출하까지 들어가 화면과 기간이 달랐다.)"""
+    from . import shipments          # shipments 가 이 모듈을 불러오므로 안에서 부른다
+    cnt = {(int(r[0]), r[1]): int(r[2]) for r in conn.execute(
+        "SELECT slaughter_year, gender, COUNT(*) FROM shipment_records WHERE farm_id = ? AND gender = ? AND slaughter_year IS NOT NULL "
+        "GROUP BY slaughter_year, gender", (farm_id, gender)).fetchall()}
+    y, _, _ = shipments.pick_default(cnt, gender, stats)
+    if y is None:
+        return None
+    return sorted(sorted({yy for (yy, _) in cnt if yy <= y}, reverse=True)[:3])
+
+
 def gender_data(conn, farm_id, stats, prices=None, years=None) -> dict:
     out = {}
     for gkey, glabel in GENDERS:
@@ -190,7 +202,8 @@ def gender_data(conn, farm_id, stats, prices=None, years=None) -> dict:
                                                "avg_month_age", "rate_1plus_above", "rate_c_grade"])}
         profit = profit_estimate(conn, farm_id, gkey, stats, prices)
         try:
-            loss = loss_analysis.for_prompt(loss_analysis.build(conn, farm_id, gkey, None, prices, years=years or report_years()))
+            span = years or loss_years(conn, farm_id, gkey, stats) or report_years()
+            loss = loss_analysis.for_prompt(loss_analysis.build(conn, farm_id, gkey, None, prices, years=span))
         except Exception as e:                   # noqa: BLE001 - 보조 분석이 실패해도 리포트는 만든다
             log.warning("놓친 돈 분석 실패 (%s)", type(e).__name__)
             loss = {}
@@ -289,17 +302,19 @@ def survey_for_prompt(visit: dict | None, redact=None) -> dict:
         return {}
     raw = visit.get("survey_data")
     raw = raw if isinstance(raw, dict) else {}
-    old_form = surveys.FORM_KEY not in raw
+    info = surveys.interpret(raw)
     skip = PRIVATE_KEYS | surveys.not_applicable(raw)
-    known, missing = {}, []
+    known, missing, unchecked = {}, [], {}
     for k in surveys.FIELDS:
         if k in skip or k in surveys.WEATHER_FIELDS:       # 날씨는 아래 3년 표로 준다
             continue
         v = raw.get(k)
         if k == "feed_matrix" and isinstance(v, dict):
             v = {st: {r: x for r, x in col.items() if not _empty(x)} for st, col in v.items() if isinstance(col, dict) and not _empty(col)}
-        if _empty(v) or (old_form and k in OLD_ZERO_UNKNOWN and v == 0):
+        if _empty(v) or k in info["unknown"]:
             missing.append(SURVEY_FIELD_LABELS[k])
+        elif k in info["unchecked"]:
+            unchecked[SURVEY_FIELD_LABELS[k]] = v
         else:
             known[SURVEY_FIELD_LABELS[k]] = v
     extra = raw.get("_extra") if isinstance(raw.get("_extra"), dict) else {}
@@ -307,6 +322,8 @@ def survey_for_prompt(visit: dict | None, redact=None) -> dict:
     if not _empty(visit.get("consult_notes")):
         known["예전 컨설팅 기록"] = visit["consult_notes"]
     out = {"방문회차": visit.get("visit_number"), "조사일자": visit.get("visit_date"), "조사한_항목": known, "조사하지_않은_항목": missing}
+    if unchecked:   # 예전 앱이 미리 골라 두던 값과 같아, 실제로 물어본 값인지 모른다 — 사실로 단정하지 말 것
+        out["옛_기록_확인_안_됨"] = unchecked
     hist = surveys.weather_history().get(raw.get("region"))
     if hist:   # 조사표에 저장된 날씨는 한 해(기준 연도) 값이라, 그 지역의 최근 3년 연도별 값을 대신 준다
         label = {"avgTemp": "연평균기온(℃)", "highTemp": "최고기온(℃)", "lowTemp": "최저기온(℃)",

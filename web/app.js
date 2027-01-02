@@ -1,14 +1,14 @@
 // 한우 스마트 컨설팅 화면 — 로그인, 농가 선택(왼쪽 사이드바, 좁은 화면은 위쪽 단추), 메뉴 전환(본문 위 탭)을 맡고 각 화면은 pages/*.js 가 그린다.
 //   #/dashboard  #/shipment  #/survey  #/report  #/data
-import { api, card, esc, state, store, toast } from "./api.js?v=975dd79305";
-import { destroyCharts } from "./charts.js?v=975dd79305";
-import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=975dd79305";
-import { renderDashboard } from "./pages/dashboard.js?v=975dd79305";
-import { renderData } from "./pages/data.js?v=975dd79305";
-import { renderKpi } from "./pages/kpi.js?v=975dd79305";
-import { renderShipment } from "./pages/shipment.js?v=975dd79305";
-import { renderReport } from "./pages/report.js?v=975dd79305";
-import { renderSurvey } from "./pages/survey.js?v=975dd79305";
+import { api, card, esc, state, store, toast } from "./api.js?v=db1da54517";
+import { destroyCharts } from "./charts.js?v=db1da54517";
+import { initFarmPicker, renderFarmPicker } from "./farmpicker.js?v=db1da54517";
+import { renderDashboard } from "./pages/dashboard.js?v=db1da54517";
+import { renderData } from "./pages/data.js?v=db1da54517";
+import { renderKpi } from "./pages/kpi.js?v=db1da54517";
+import { renderShipment } from "./pages/shipment.js?v=db1da54517";
+import { renderReport } from "./pages/report.js?v=db1da54517";
+import { renderSurvey } from "./pages/survey.js?v=db1da54517";
 
 // ---------- 메뉴 ----------
 // render 가 없는 메뉴는 아직 옮기는 중이다 (기존 Streamlit 앱에서 쓴다).

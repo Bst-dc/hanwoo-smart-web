@@ -91,7 +91,7 @@ class DataTest(unittest.TestCase):
         # 농가 2025 2두와 '같은 해' 전국 2025 를 비교한다(예전에는 전국 최신 해 2026). 470kg × (23038 + 18165)/2, 전국 478.1kg × Σ(등급단가 × 비율)
         self.assertEqual((p["비교_연도"], p["head_count"], p["diff_weight_per_head_kg"]), (2025, 2, -8.1))
         self.assertIn("2두로 적어", p["주의"])
-        t = auction.year_table(2025, "거세")[0]
+        t, basis = auction.table_for(None, "거세")           # 단가표는 화면 기본값과 같은 직전 12개월 표(2027-01)
         farm = 470.0 * (t["1++"] + t["1"]) / 2
         q = STATS["거세"]["grade_quality"][2025]
         used = {g: q[g] for g in ("1++", "1+", "1", "2", "3")}
@@ -99,7 +99,7 @@ class DataTest(unittest.TestCase):
         self.assertEqual(p["farm_revenue_per_head_est"], int(round(farm)))
         self.assertEqual(p["national_revenue_per_head_est"], int(round(nat)))
         self.assertEqual(p["total_diff_revenue"], round(farm - nat) * 2)
-        self.assertIn("2025년", p["가격_기준"])
+        self.assertEqual(p["가격_기준"], basis)
 
     def test_last_visit_is_the_latest_date_not_the_highest_number(self):
         self.conn.execute("INSERT INTO visits (id, farm_id, visit_number, visit_date) VALUES (9, 1, 3, '2025-11-01')")   # 옛 조사를 뒤늦게 넣음
@@ -113,7 +113,9 @@ class DataTest(unittest.TestCase):
         s = report_data.survey_for_prompt(report_data.last_visit(self.conn, 1))
         self.assertEqual(s["방문회차"], 2)                                 # 마지막 방문
         self.assertEqual(s["조사한_항목"]["지역"], "영천")
-        self.assertEqual(s["조사한_항목"]["TMR 급여"], "부")
+        # 'TMR 급여 부'는 예전 앱이 미리 골라 두던 값이라 확인 안 된 옛 기록으로 따로 보낸다(2027-01)
+        self.assertEqual(s["옛_기록_확인_안_됨"]["TMR 급여"], "부")
+        self.assertNotIn("TMR 급여", s["조사한_항목"])
         self.assertNotIn("zone", json.dumps(s, ensure_ascii=False))       # 양식 밖의 모르는 키는 보내지 않는다
 
     def test_unsurveyed_fields_are_listed_not_sent_as_zero(self):

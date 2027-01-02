@@ -1,10 +1,19 @@
 // 2단계 · 현장방문조사 — 방문 목록, 조사표 새로 쓰기·고치기.
 // 양식(항목·선택지·기본값)은 서버(/api/surveys/form)가 기존 앱과 같게 준다. 여기서는 그리고 값을 모으기만 한다.
 // 안 적은 칸은 null(미조사)로 저장한다. 사육형태(breedingType)에 맞지 않는 칸은 감춘다.
-import { api, card, esc, flash, num, toast } from "../api.js?v=975dd79305";
-import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=975dd79305";
+import { api, card, esc, flash, num, toast } from "../api.js?v=db1da54517";
+import { clearDraft, fmtTime, listDrafts, mergeValues, readDraft, writeDraft } from "../survey_draft.js?v=db1da54517";
 
-const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false };
+const st = { farmId: null, view: "list", visitId: null, values: null, meta: null, dirty: false, leaving: false, saving: false,
+  legacy: { zero: [], unchecked: [] }, touched: new Set() };
+// 옛 조사표(2027-01 토론 결정): 옛 0 은 빈칸으로 열고 안내, 예전 앱 기본값과 같은 값은 '옛 기록(미확인)' + '맞음' 단추.
+// 손댄 칸(입력·단추·'맞음')을 모아 저장 때 _touched 로 보낸다. 예전 임시본을 되살리면 손댄 칸을 모르므로 보내지 않는다(null).
+const touchedList = () => (st.touched ? [...st.touched] : null);
+function touch(form, key) {
+  if (!key || !st.touched) return;
+  st.touched.add(key);
+  form?.querySelectorAll(`[data-legacy-note="${key}"]`).forEach((x) => x.remove());
+}
 let FORM = null;                                    // 양식은 한 번만 받는다
 
 const btn = "rounded-xl px-4 py-3 min-h-[48px] text-sm font-semibold disabled:opacity-50";
@@ -18,7 +27,7 @@ function flushDraft(form, farmId, visitId) {
   clearTimeout(draftTimer);
   if (!form?.isConnected || !st.values) return;      // 이미 다른 화면·다른 농가로 바뀌었으면 쓰지 않는다
   readInputs(form);
-  writeDraft(LS, farmId, visitId, st.values);
+  writeDraft(LS, farmId, visitId, st.values, Date.now(), touchedList());
 }
 function scheduleDraft(form) {
   const farmId = st.farmId, visitId = st.meta?.id;    // 예약한 때의 농가·방문으로 쓴다
@@ -55,10 +64,22 @@ function seg(key, options, value, extraAttr = "") {
       aria-pressed="${value === o}">${esc(o)}</button>`).join("")}</div>`;
 }
 
+function legacyNote(f, v) {
+  if (st.touched?.has(f.key)) return "";
+  if (st.legacy.zero.includes(f.key) && (v === null || v === undefined)) {
+    return `<p data-legacy-note="${f.key}" class="text-xs text-muted mt-1"><b class="text-ink">예전 기록 0</b> · 예전 앱 기본값일 수 있어요. 농가에 물어보고 적기</p>`;
+  }
+  if (st.legacy.unchecked.includes(f.key)) {
+    return `<p data-legacy-note="${f.key}" class="text-xs text-muted mt-1 flex flex-wrap items-center gap-2"><span><b class="text-ink">옛 기록(미확인)</b> · 예전 앱 기본값과 같은 값</span>
+      <button type="button" data-confirm="${f.key}" class="rounded-lg border border-line bg-white px-3 py-1.5 min-h-[36px] text-ink font-semibold">맞음</button></p>`;
+  }
+  return "";
+}
+
 function field(f, v) {
   const id = `sv-${f.key}`;
   const label = `<label class="block text-sm text-muted mb-1" for="${id}">${esc(f.label)}</label>`;
-  const hint = f.hint ? `<p class="text-xs text-muted mt-1">${esc(f.hint)}</p>` : "";
+  const hint = (f.hint ? `<p class="text-xs text-muted mt-1">${esc(f.hint)}</p>` : "") + legacyNote(f, v);
   switch (f.kind) {
     case "text":
       return `<div>${label}<input id="${id}" data-key="${f.key}" class="${inputCls}" value="${esc(v)}" placeholder="${esc(f.placeholder || "")}" maxlength="100" autocomplete="off">${hint}</div>`;
@@ -75,7 +96,7 @@ function field(f, v) {
         <option value="" ${v === null ? "selected" : ""}>(미조사)</option>
         ${f.options.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>${hint}</div>`;
     case "radio":
-      return `<div><span class="block text-sm text-muted mb-1">${esc(f.label)}</span>${seg(f.key, f.options, v)}</div>`;
+      return `<div><span class="block text-sm text-muted mb-1">${esc(f.label)}</span>${seg(f.key, f.options, v)}${legacyNote(f, v)}</div>`;
     case "feed":
       return feedCards(v);
     default:
@@ -198,6 +219,10 @@ function formView(farm) {
     <h2 class="text-lg font-bold mt-3">${esc(title)}</h2>
     <p class="text-sm text-muted">${esc(farm.name)} 농가${st.meta ? "" : " · 저장하면 다음 회차로 들어갑니다"}</p>
     ${st.extra ? `<p class="text-xs text-muted mt-1">엑셀에서 옮긴 추가 항목은 이 화면에 없지만, 저장해도 그대로 남습니다.</p>` : ""}
+    ${st.legacy.zero.length || st.legacy.unchecked.length ? `<div class="mt-2 rounded-xl border border-line bg-panel px-3 py-2 text-xs">
+      <b>예전 앱에서 만든 조사표입니다.</b> 예전 앱은 안 적은 칸도 0·기본값으로 저장했습니다.
+      0 이던 칸(${st.legacy.zero.length}칸)은 빈칸으로 열었으니 농가에 물어 정말 0 이면 0 을 적으세요.
+      기본값과 같은 칸(${st.legacy.unchecked.length}칸)은 '옛 기록(미확인)'으로 표시했습니다. 농가에 확인했으면 '맞음'을 누르세요. 누르지 않아도 저장되고, 미확인으로 남습니다.</div>` : ""}
     <form id="sv-form" class="mt-3 space-y-3" novalidate>
       ${FORM.sections.map((s, i) => `
         <details class="rounded-2xl bg-white border border-line p-4" ${s.open ? "open" : ""}>
@@ -244,9 +269,10 @@ function showMissing(form, f) {
 
 function bindForm(el, farm, rerender) {
   const form = el.querySelector("#sv-form");
-  form.addEventListener("input", (e) => { e.target.classList?.remove("field-missing"); setDirty(true); scheduleDraft(form); });
+  form.addEventListener("input", (e) => { e.target.classList?.remove("field-missing"); touch(form, e.target.dataset?.key); setDirty(true); scheduleDraft(form); });
   form.addEventListener("change", () => { readInputs(form); refreshForm(form); });
   form.addEventListener("change", (e) => {
+    touch(form, e.target.dataset?.key);
     setDirty(true);
     scheduleDraft(form);
     if (e.target.dataset.key === "region") {               // 지역을 바꾸면 그 지역 날씨로 채운다
@@ -271,6 +297,7 @@ function bindForm(el, farm, rerender) {
     } else {
       now = st.values[key] === val ? null : val;             // 같은 것을 또 누르면 미조사로 되돌린다
       st.values[key] = now;
+      touch(form, key);
     }
     b.parentElement.querySelectorAll(".seg").forEach((x) => {
       const on = x.dataset.val === now;
@@ -279,6 +306,12 @@ function bindForm(el, farm, rerender) {
       x.classList.toggle("bg-white", !on); x.classList.toggle("border-line", !on); x.classList.toggle("text-muted", !on);
     });
     refreshForm(form);
+    setDirty(true);
+    scheduleDraft(form);
+  }));
+  // '맞음': 옛 기본값을 농가에 확인했다 — 값은 그대로 두고 확인한 칸으로 남긴다
+  form.querySelectorAll("[data-confirm]").forEach((b) => b.addEventListener("click", () => {
+    touch(form, b.dataset.confirm);
     setDirty(true);
     scheduleDraft(form);
   }));
@@ -305,12 +338,13 @@ function bindForm(el, farm, rerender) {
     const saveBtn = el.querySelector("#sv-save");
     const draftIds = [st.farmId, st.meta?.id];
     clearTimeout(draftTimer);
-    writeDraft(LS, ...draftIds, st.values);                // 저장이 실패(신호 끊김)해도 지금 값이 남게
+    writeDraft(LS, ...draftIds, st.values, Date.now(), touchedList());   // 저장이 실패(신호 끊김)해도 지금 값이 남게
     st.saving = true; saveBtn.disabled = true; saveBtn.textContent = "저장 중…";
+    const payload = { values: { ...st.values, _touched: touchedList() } };
     try {
       const r = st.meta
-        ? await api(`/api/farms/${farm.id}/visits/${st.meta.id}`, { method: "PUT", body: JSON.stringify({ values: st.values }) })
-        : await api(`/api/farms/${farm.id}/visits`, { method: "POST", body: JSON.stringify({ values: st.values }) });
+        ? await api(`/api/farms/${farm.id}/visits/${st.meta.id}`, { method: "PUT", body: JSON.stringify(payload) })
+        : await api(`/api/farms/${farm.id}/visits`, { method: "POST", body: JSON.stringify(payload) });
       clearDraft(LS, ...draftIds);                         // 서버에 들어갔으니 임시본은 지운다
       setDirty(false);
       const b = r.backup;
@@ -374,8 +408,9 @@ export async function renderSurvey(el, { farm, farms, onPickFarm, onSaved = asyn
   FORM = form;
   if (!isCurrent()) return;
   el.innerHTML = listView(d);
-  const open = async (values, meta, extra) => {
-    Object.assign(st, { view: "form", values, meta, extra });
+  const open = async (values, meta, extra, legacy = null, touched = []) => {
+    Object.assign(st, { view: "form", values, meta, extra, legacy: legacy || { zero: [], unchecked: [] },
+      touched: Array.isArray(touched) ? new Set(touched) : null });
     setDirty(false);
     await rerender();
     window.scrollTo(0, 0);
@@ -390,7 +425,7 @@ export async function renderSurvey(el, { farm, farms, onPickFarm, onSaved = asyn
       }
       const dr = readDraft(LS, farm.id, Number(key));
       const v = await api(`/api/farms/${farm.id}/visits/${key}`);
-      await open(dr ? mergeValues(v.values, dr.values) : v.values, v.visit, v.extra_keys.length > 0);
+      await open(dr ? mergeValues(v.values, dr.values) : v.values, v.visit, v.extra_keys.length > 0, v.legacy, dr ? dr.touched : []);
       if (dr) setDirty(true);
     } catch (ex) { flash(errBox(ex.message)); }
   };
@@ -404,7 +439,7 @@ export async function renderSurvey(el, { farm, farms, onPickFarm, onSaved = asyn
   el.querySelectorAll(".open").forEach((b) => b.addEventListener("click", async () => {
     try {
       const v = await api(`/api/farms/${farm.id}/visits/${b.dataset.visit}`);
-      await open(v.values, v.visit, v.extra_keys.length > 0);
+      await open(v.values, v.visit, v.extra_keys.length > 0, v.legacy);
     } catch (ex) { flash(errBox(ex.message)); }
   }));
 }

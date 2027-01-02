@@ -168,6 +168,43 @@ FORM = [
 FIELDS = {f["key"]: f for s in FORM for f in s["fields"]}
 TEXT_MAX = {"text": 100, "textarea": 5000, "feed": 100}
 
+# ---------------------------------------------------------------- 옛 양식 해석 (2027-01 토론 결정 5E)
+# 예전 양식(_form 표시 없음)은 안 적어도 0·기본값이 저장됐다. 화면·AI·조사 연결·CSV 가 모두 interpret() 한 곳으로 읽는다.
+# - OLD_ZERO_UNKNOWN 칸의 0: 미조사(화면은 빈칸 + '예전 앱 기본값일 수 있음' 안내)
+# - OLD_DEFAULTS 와 같은 값: '옛 기록(미확인)' — 화면에 '맞음' 단추, AI 에는 확인 안 된 값으로 보낸다
+#   (익명 자료 23건: 급여횟수 2회 21건, 거세방법 '무혈' 21건, 인공포유 '아니오' 16/16건 — 예전 앱이 미리 골라 둔 값)
+# 고쳐 저장할 때 화면이 '손댄 칸' 목록(_touched)을 보내면 새 양식(_form=2)으로 바꾸고, 원래 0 칸은 _legacy_zero,
+# 손대지도 확인하지도 않은 옛 기본값 칸은 _legacy_unchecked 에 남긴다. 목록 없이 온 저장(배포 전 열어 둔 화면·예전 임시본)은
+# 예전처럼 둔다(_form 을 붙이지 않는다) — 기본값 0 이 '정말 0'으로 굳지 않게.
+OLD_ZERO_UNKNOWN = {"castrationAge", "dewormingCount", "feedFrequency", "countCow", "countSteer", "countGrowing", "countCalf",
+                    "countOptimal", "calvingInterval", "mortalityRate", "weaningAge"}
+OLD_DEFAULTS = {   # 예전 앱(04158a9 이전) 양식의 기본값 — 지역·조사자·날씨·글 칸은 뺐다
+    "farmType": "전업", "bizGoal": "28개월 조기출하(회전율 최우선)", "breedingType": "일관사육",
+    "fatteningPenSize": "5X10", "fatteningPenDensity": "적정", "breedingPenSize": "5X10", "breedingPenDensity": "적정",
+    "calfPenSize": "5X10", "calfPenDensity": "적정", "bulkBin": "부", "autoFeeder": "부", "tmr": "부", "selfMix": "부",
+    "castrationMethod": "무혈", "floorCondition": "양호", "waterQuality": "보통", "manureScore": "적정(모양 유지)",
+    "troughCleaning": "예", "feedFrequency": 2, "forageQuality": "보통(볏짚/라이그라스 혼합)", "aiMethod": "자가 수정",
+    "artificialRearing": "아니오",
+}
+LEGACY_ZERO_KEY = "_legacy_zero"
+LEGACY_UNCHECKED_KEY = "_legacy_unchecked"
+TOUCHED_KEY = "_touched"              # 화면이 저장 때만 보내는 '손댄 칸' 목록(저장하지 않는다)
+META_KEYS = {FORM_KEY, LEGACY_ZERO_KEY, LEGACY_UNCHECKED_KEY}
+
+
+def interpret(raw: dict) -> dict:
+    """저장된 조사표 칸의 뜻. {"unknown": 미조사로 볼 칸, "unchecked": 옛 기록(미확인)으로 볼 칸, "zero": 원래 옛 0 이던 칸}.
+    빈 값(None·'')이 미조사인 것은 여기 넣지 않는다(쓰는 쪽이 이미 빈 값으로 안다)."""
+    raw = raw if isinstance(raw, dict) else {}
+    if FORM_KEY not in raw:
+        zero = {k for k in OLD_ZERO_UNKNOWN if raw.get(k) == 0}
+        return {"unknown": zero, "unchecked": {k for k, d in OLD_DEFAULTS.items() if raw.get(k) == d and k not in zero},
+                "zero": zero}
+    marked = raw.get(LEGACY_UNCHECKED_KEY) if isinstance(raw.get(LEGACY_UNCHECKED_KEY), list) else []
+    zero = raw.get(LEGACY_ZERO_KEY) if isinstance(raw.get(LEGACY_ZERO_KEY), list) else []
+    return {"unknown": set(), "unchecked": {k for k in marked if k in OLD_DEFAULTS and raw.get(k) == OLD_DEFAULTS[k]},
+            "zero": {k for k in zero if k in FIELDS}}
+
 
 class SurveyError(ValueError):
     """사용자에게 그대로 보여 줄 입력 오류."""
@@ -265,8 +302,13 @@ def read(conn, farm_id: int, visit_id: int, today: date) -> dict | None:
     if got is None:
         return None
     meta, existing = got
-    return {"visit": meta, "values": form_values(existing, today), "empty": not existing,
-            "extra_keys": sorted(k for k in existing if k not in FIELDS and k != FORM_KEY)}
+    vals = form_values(existing, today)
+    info = interpret(existing)
+    for k in info["unknown"]:
+        vals[k] = None                                   # 옛 0 은 빈칸으로 연다 — 정말 0 이면 농가에 물어 다시 적는다
+    legacy = {"zero": sorted(k for k in info["zero"] if vals.get(k) is None), "unchecked": sorted(info["unchecked"])}
+    return {"visit": meta, "values": vals, "empty": not existing, "legacy": legacy,
+            "extra_keys": sorted(k for k in existing if k not in FIELDS and k not in META_KEYS)}
 
 
 def blank(today: date, farm: dict | None = None) -> dict:
@@ -276,7 +318,7 @@ def blank(today: date, farm: dict | None = None) -> dict:
         start = {"memberName": farm.get("name") or "", "memberId": farm.get("code") or ""}
         if farm.get("region") in REGIONS:
             start["region"] = farm["region"]
-    return {"visit": None, "values": form_values(start, today), "empty": True, "extra_keys": []}
+    return {"visit": None, "values": form_values(start, today), "empty": True, "extra_keys": [], "legacy": {"zero": [], "unchecked": []}}
 
 
 def not_applicable(values: dict) -> set:
@@ -354,6 +396,30 @@ def merge(existing: dict, cleaned: dict) -> dict:
     return {**existing, **{k: keep(k, v) for k, v in cleaned.items()}}
 
 
+def upgrade_legacy(existing: dict, s: dict, touched) -> dict:
+    """옛 조사표를 고쳐 저장할 때(위 '옛 양식 해석' 참고). touched: 화면이 보낸 손댄 칸 목록, 없으면(None) 예전처럼 둔다."""
+    info = interpret(existing)
+    if not isinstance(touched, list):
+        # 목록 없이 온 저장: 예전 양식 그대로 둔다. 화면이 빈칸으로 보여 준 옛 0 은 원래 0 으로 되돌려 기록을 잃지 않는다.
+        return {**s, **{k: existing[k] for k in info["zero"] if FORM_KEY not in existing and s.get(k) is None}}
+    if FORM_KEY in existing and not info["unchecked"] and not info["zero"]:
+        return s
+    touched = {k for k in touched if isinstance(k, str) and k in FIELDS}
+    out = dict(s)
+    if FORM_KEY not in existing:
+        for k in info["zero"] - touched:
+            out[k] = None                  # 손대지 않은 옛 0 칸: 0 이 와도(화면 오류 등) 미조사로 — '정말 0'으로 굳히지 않는다
+        if info["zero"]:
+            out[LEGACY_ZERO_KEY] = sorted(info["zero"])
+        out[FORM_KEY] = FORM_VERSION
+    left = sorted(k for k in info["unchecked"] - touched if out.get(k) == OLD_DEFAULTS[k])
+    if left:
+        out[LEGACY_UNCHECKED_KEY] = left
+    else:
+        out.pop(LEGACY_UNCHECKED_KEY, None)
+    return out
+
+
 def create(conn, farm_id: int, values: dict) -> dict:
     s = merge({}, clean(values))
     for k in not_applicable(s):                            # 사육형태에 맞지 않는 칸은 미조사로
@@ -392,6 +458,7 @@ def update(conn, farm_id: int, visit_id: int, values: dict) -> dict | None:
     s = merge(existing, clean(values))
     s = {k: v for k, v in s.items() if k in existing or v not in (None, "")}  # 나중에 생긴 칸을 비워 두면 덧붙이지 않는다
     s.update({k: existing[k] for k in not_applicable(s) if k in existing})   # 화면에 안 보인 칸은 건드리지 않는다
+    s = upgrade_legacy(existing, s, values.get(TOUCHED_KEY))
     try:
         conn.execute("UPDATE visits SET visit_date = ?, consultant_name = ? WHERE id = ?", (s["visitDate"], s["investigator"], visit_id))
         conn.execute("""INSERT INTO field_surveys (visit_id, survey_data) VALUES (?, ?)
